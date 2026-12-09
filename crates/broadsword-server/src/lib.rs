@@ -126,6 +126,7 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
         .route("/api/v1/branches/{name}/data-diff", get(data_diff_handler))
         .route("/api/v1/pipelines/{name}/run", post(run_pipeline_handler))
         .route("/api/v1/ingest", post(ingest_handler))
+        .route("/api/v1/schema-check", get(schema_check_handler))
         .route("/api/v1/maintenance/expire", post(expire_handler))
         .route("/api/v1/maintenance/compact", post(compact_handler))
         .route("/catalog/v1/config", get(iceberg_config))
@@ -264,7 +265,64 @@ async fn workspace_handler(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn validate_handler(State(state): State<AppState>) -> impl IntoResponse {
-    Json(validate_workspace(&state.workspace))
+    let mut report = validate_workspace(&state.workspace);
+    if let Some(context) = &report.context {
+        let branch = state.catalog.current_branch().unwrap_or_else(|_| "main".into());
+        if let Ok(tree) = state.catalog.tree(&branch) {
+            let actual = table_columns(&tree);
+            for contract in context.column_contracts(&actual) {
+                if contract.missing_declared.is_empty() && contract.undeclared.is_empty() {
+                    continue;
+                }
+                report.issues.push(broadsword_core::ValidationIssue {
+                    path: format!("catalog.{}", contract.table),
+                    message: format!(
+                        "missing declared columns: {}; undeclared columns: {}",
+                        join_or_none(&contract.missing_declared),
+                        join_or_none(&contract.undeclared)
+                    ),
+                });
+                report.ok = false;
+            }
+        }
+    }
+    Json(report)
+}
+
+async fn schema_check_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<BranchQuery>,
+) -> Result<Json<Vec<broadsword_core::ColumnContract>>, Response> {
+    let report = validate_workspace(&state.workspace);
+    let context = report
+        .context
+        .ok_or_else(|| bad_request("context.yaml is invalid"))?;
+    let branch = branch_from(&headers, query.branch.as_deref(), None);
+    let tree = state.catalog.tree(&branch).map_err(map_err)?;
+    Ok(Json(context.column_contracts(&table_columns(&tree))))
+}
+
+fn table_columns(tree: &CatalogTree) -> Vec<(String, Vec<String>)> {
+    tree.namespaces
+        .iter()
+        .flat_map(|namespace| {
+            namespace.tables.iter().map(|table| {
+                (
+                    format!("{}.{}", table.namespace, table.name),
+                    table.schema.iter().map(|column| column.name.clone()).collect(),
+                )
+            })
+        })
+        .collect()
+}
+
+fn join_or_none(names: &[String]) -> String {
+    if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(", ")
+    }
 }
 
 async fn list_branches(State(state): State<AppState>) -> Result<Json<Vec<BranchInfo>>, Response> {
@@ -391,6 +449,7 @@ async fn mcp_http(
             context: &context,
             project: &project,
             session: &session,
+            workspace_root: state.workspace.root(),
         },
         &body,
     );
@@ -438,6 +497,7 @@ async fn run_pipeline_handler(
             context: &context,
             project: &project,
             session: &session,
+            workspace_root: state.workspace.root(),
         },
         &serde_json::json!({
             "jsonrpc": "2.0",

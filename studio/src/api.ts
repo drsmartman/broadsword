@@ -169,6 +169,48 @@ export async function switchBranch(name: string): Promise<void> {
   setStoredBranch(name);
 }
 
+export type ColumnContract = {
+  table: string;
+  missing_declared: string[];
+  undeclared: string[];
+};
+
+export async function fetchSchemaCheck(branch?: string): Promise<ColumnContract[]> {
+  const selected = branch || getStoredBranch() || "main";
+  return liveOrSample(
+    async () =>
+      readJson(
+        await fetch(`/api/v1/schema-check?branch=${encodeURIComponent(selected)}`, {
+          headers: branchHeaders(selected),
+        }),
+      ),
+    () => [],
+  );
+}
+
+export async function registerFile(
+  table: string,
+  path: string,
+  branch?: string,
+): Promise<void> {
+  const selected = branch || getStoredBranch() || "main";
+  await liveOrSample(
+    async () => {
+      await readJson(
+        await fetch("/api/v1/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table, path, branch: selected }),
+        }),
+      );
+      return undefined;
+    },
+    () => {
+      throw new Error("Register a file from a running Broadsword workspace. The sample portal has no files to load.");
+    },
+  );
+}
+
 export async function createBranch(name: string, from: string): Promise<BranchInfo> {
   return liveOrSample(
     async () =>
