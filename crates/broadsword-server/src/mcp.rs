@@ -217,11 +217,18 @@ fn call_tool(ctx: &McpContext<'_>, params: &Value) -> std::result::Result<Value,
         "create_branch" => {
             let name = required_str(&args, "name")?;
             let from = args.get("from").and_then(Value::as_str).unwrap_or("main");
+            broadsword_core::check_branch_name(name).map_err(|err| err.to_string())?;
             let info = ctx
                 .catalog
                 .create_branch(name, from)
                 .map_err(|err| err.to_string())?;
-            serde_json::to_string(&info).unwrap_or_else(|_| "{}".into())
+            broadsword_core::append_branch_name(ctx.workspace_root, name)
+                .map_err(|err| err.to_string())?;
+            let mut value = serde_json::to_value(&info).unwrap_or_else(|_| json!({}));
+            if let Value::Object(map) = &mut value {
+                map.insert("recorded_in".into(), json!("branches.txt"));
+            }
+            serde_json::to_string(&value).unwrap_or_else(|_| "{}".into())
         }
         "switch_branch" => {
             let name = required_str(&args, "name")?;
@@ -361,7 +368,7 @@ fn tool_defs() -> Value {
         { "name": "search_context", "description": "Search context.yaml tables, columns, and verified SQL", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } } },
         { "name": "describe_table", "description": "Load catalog schema and snapshot for namespace.table", "inputSchema": { "type": "object", "properties": { "table": { "type": "string" } }, "required": ["table"] } },
         { "name": "sample_rows", "description": "Sample rows on a branch with guardrails applied", "inputSchema": { "type": "object", "properties": { "table": { "type": "string" }, "branch": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["table"] } },
-        { "name": "create_branch", "description": "Create a zero-copy catalog branch", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "from": { "type": "string" } }, "required": ["name"] } },
+        { "name": "create_branch", "description": "Create a zero-copy catalog branch and append its name to branches.txt", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "from": { "type": "string" } }, "required": ["name"] } },
         { "name": "switch_branch", "description": "Switch the catalog current branch", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
         { "name": "query", "description": "Run governed SQL on a branch", "inputSchema": { "type": "object", "properties": { "sql": { "type": "string" }, "branch": { "type": "string" } }, "required": ["sql"] } },
         { "name": "diff_branch", "description": "Snapshot diff of a branch against a base", "inputSchema": { "type": "object", "properties": { "branch": { "type": "string" }, "base": { "type": "string" } }, "required": ["branch"] } },
@@ -401,6 +408,41 @@ mod tests {
     fn tool_list_has_no_merge() {
         let text = tool_defs().to_string();
         assert!(!text.to_lowercase().contains("merge"));
+    }
+
+    #[test]
+    fn create_branch_records_the_shared_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(dir.path().join("catalog.db"), dir.path().join("data")).unwrap();
+        let project: ProjectManifest = serde_yaml::from_str(&broadsword_core::project_template("demo")).unwrap();
+        let context: ContextManifest = serde_yaml::from_str(&broadsword_core::context_template("demo")).unwrap();
+        let session = session_for_role(&project, &context, "agent").unwrap();
+        let ctx = McpContext {
+            catalog: &catalog,
+            context_yaml: "",
+            context: &context,
+            project: &project,
+            session: &session,
+            workspace_root: dir.path(),
+        };
+        let created = handle_mcp(
+            &ctx,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "create_branch",
+                    "arguments": { "name": "feat/agent", "from": "main" }
+                }
+            }),
+        );
+        let text = created.pointer("/result/content/0/text").unwrap().as_str().unwrap();
+        assert!(text.contains("branches.txt"));
+        assert_eq!(
+            broadsword_core::read_branch_names(dir.path()).unwrap(),
+            vec!["main".to_string(), "feat/agent".to_string()]
+        );
     }
 
     #[test]

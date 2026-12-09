@@ -98,12 +98,16 @@ let branches: BranchInfo[] = [
     parent: null,
     created_at: "2026-12-09T05:26:57Z",
     is_current: true,
+    recorded: true,
+    local: true,
   },
   {
     name: "feat/mrr",
     parent: "main",
     created_at: "2026-12-09T05:27:16Z",
     is_current: false,
+    recorded: true,
+    local: true,
   },
 ];
 
@@ -145,6 +149,8 @@ export function sampleCreateBranch(name: string, from: string): BranchInfo {
     parent: from,
     created_at: new Date().toISOString(),
     is_current: false,
+    recorded: true,
+    local: true,
   };
   branches = [...branches, created];
   return created;

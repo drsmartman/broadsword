@@ -77,20 +77,24 @@ export default function App() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-xs text-slate-400">
-              Branch
-              <select
-                className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
-                value={branch}
-                onChange={(e) => onBranchChange(e.target.value)}
-              >
-                {branches.map((b) => (
-                  <option key={b.name} value={b.name}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="text-right">
+              <label className="flex items-center gap-2 text-xs text-slate-400">
+                Branch
+                <select
+                  className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
+                  value={branch}
+                  aria-label="Branch"
+                  onChange={(e) => onBranchChange(e.target.value)}
+                >
+                  {branches.map((b) => (
+                    <option key={b.name} value={b.name}>
+                      {b.local === false ? `${b.name} (name only)` : b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="mt-1 text-[11px] text-slate-500">Names in branches.txt</div>
+            </div>
             {workspace?.healthy ? (
               <span className="rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300">
                 healthy

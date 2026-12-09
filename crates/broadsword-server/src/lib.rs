@@ -12,7 +12,10 @@ use broadsword_catalog::{
     BranchInfo, Catalog, CatalogError, CatalogTree, ColumnSchema, SqlRequest, SqlResponse,
     TableIdent, TableInfo,
 };
-use broadsword_core::{validate_workspace, ContextManifest, ProjectManifest, Workspace};
+use broadsword_core::{
+    append_branch_name, check_branch_name, read_branch_names, remove_branch_name, validate_workspace,
+    ContextManifest, ProjectManifest, Workspace,
+};
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -325,8 +328,63 @@ fn join_or_none(names: &[String]) -> String {
     }
 }
 
-async fn list_branches(State(state): State<AppState>) -> Result<Json<Vec<BranchInfo>>, Response> {
-    state.catalog.list_branches().map(Json).map_err(map_err)
+async fn list_branches(State(state): State<AppState>) -> Result<Json<Vec<ListedBranch>>, Response> {
+    let catalog = state.catalog.list_branches().map_err(map_err)?;
+    let recorded =
+        read_branch_names(state.workspace.root()).map_err(|err| bad_request(err.to_string()))?;
+    Ok(Json(combine_branches(&catalog, &recorded)))
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+struct ListedBranch {
+    name: String,
+    parent: Option<String>,
+    created_at: String,
+    is_current: bool,
+    recorded: bool,
+    local: bool,
+}
+
+fn combine_branches(catalog: &[BranchInfo], recorded: &[String]) -> Vec<ListedBranch> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for name in recorded {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(info) = catalog.iter().find(|branch| &branch.name == name) {
+            out.push(ListedBranch {
+                name: info.name.clone(),
+                parent: info.parent.clone(),
+                created_at: info.created_at.clone(),
+                is_current: info.is_current,
+                recorded: true,
+                local: true,
+            });
+        } else {
+            out.push(ListedBranch {
+                name: name.clone(),
+                parent: None,
+                created_at: String::new(),
+                is_current: false,
+                recorded: true,
+                local: false,
+            });
+        }
+    }
+    for info in catalog {
+        if seen.insert(info.name.clone()) {
+            out.push(ListedBranch {
+                name: info.name.clone(),
+                parent: info.parent.clone(),
+                created_at: info.created_at.clone(),
+                is_current: info.is_current,
+                recorded: false,
+                local: true,
+            });
+        }
+    }
+    out
 }
 
 async fn get_current_branch(State(state): State<AppState>) -> Result<Json<serde_json::Value>, Response> {
@@ -346,6 +404,15 @@ async fn switch_branch(
     State(state): State<AppState>,
     Json(body): Json<SwitchBranchRequest>,
 ) -> Result<Json<serde_json::Value>, Response> {
+    if state.catalog.ensure_branch(&body.name).is_err() {
+        let recorded = read_branch_names(state.workspace.root()).unwrap_or_default();
+        if recorded.iter().any(|name| name == &body.name) {
+            return Err(bad_request(format!(
+                "branch '{}' is listed in branches.txt and has no local catalog copy",
+                body.name
+            )));
+        }
+    }
     state.catalog.set_current_branch(&body.name).map_err(map_err)?;
     Ok(Json(serde_json::json!({ "branch": body.name })))
 }
@@ -354,11 +421,14 @@ async fn create_branch(
     State(state): State<AppState>,
     Json(body): Json<CreateBranchRequest>,
 ) -> Result<Json<BranchInfo>, Response> {
-    state
+    check_branch_name(&body.name).map_err(|err| bad_request(err.to_string()))?;
+    let info = state
         .catalog
         .create_branch(&body.name, &body.from)
-        .map(Json)
-        .map_err(map_err)
+        .map_err(map_err)?;
+    append_branch_name(state.workspace.root(), &body.name)
+        .map_err(|err| bad_request(err.to_string()))?;
+    Ok(Json(info))
 }
 
 async fn delete_branch(
@@ -366,6 +436,7 @@ async fn delete_branch(
     AxumPath(name): AxumPath<String>,
 ) -> Result<StatusCode, Response> {
     state.catalog.delete_branch(&name).map_err(map_err)?;
+    remove_branch_name(state.workspace.root(), &name).map_err(|err| bad_request(err.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -801,6 +872,36 @@ async fn studio_placeholder() -> Html<&'static str> {
 <html lang="en"><head><meta charset="utf-8" /><title>Broadsword Studio</title></head>
 <body><h1>Broadsword Studio</h1><p>Build studio with <code>cd studio && pnpm build</code>.</p></body></html>"#,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_names_lead_the_switcher_list() {
+        let catalog = vec![
+            BranchInfo {
+                name: "main".into(),
+                parent: None,
+                created_at: "t".into(),
+                is_current: true,
+            },
+            BranchInfo {
+                name: "feat/local".into(),
+                parent: Some("main".into()),
+                created_at: "t".into(),
+                is_current: false,
+            },
+        ];
+        let listed = combine_branches(&catalog, &["main".into(), "feat/remote".into()]);
+        assert_eq!(listed[0].name, "main");
+        assert!(listed[0].recorded && listed[0].local);
+        assert_eq!(listed[1].name, "feat/remote");
+        assert!(listed[1].recorded && !listed[1].local);
+        assert_eq!(listed[2].name, "feat/local");
+        assert!(!listed[2].recorded && listed[2].local);
+    }
 }
 
 pub fn resolve_studio_dir(explicit: Option<&Path>, workspace_root: &Path) -> PathBuf {

@@ -38,6 +38,8 @@ export type BranchInfo = {
   parent: string | null;
   created_at: string;
   is_current: boolean;
+  recorded?: boolean;
+  local?: boolean;
 };
 
 export type TableInfo = {

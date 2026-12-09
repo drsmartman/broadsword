@@ -113,6 +113,9 @@ export default function ExplorerPage({
         >
           {creating ? "Creating…" : `Create from ${branch}`}
         </button>
+        <p className="w-full text-xs text-slate-500">
+          This name is appended to branches.txt. The table files stay on this machine.
+        </p>
       </form>
       {error ? (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
