@@ -47,9 +47,9 @@ These are the features that carry the platform past a hosted warehouse. Each one
 
 ### 1. The Git branch and the data branch share one name, recorded in the commit
 
-Creating a catalog branch writes that name into a file in the repo. Studio and the agent use that file. The Parquet files can stay local. The name is what the pull request and the data copy share.
+Creating a catalog branch writes that name into `branches.txt` in the repo. Studio and the agent use that file. The Parquet files stay local. The name is what the pull request and the data copy share.
 
-Ship first: `broadsword branch create` appends the name to a Git-tracked list, and the Studio switcher reads that list.
+Shipped: `broadsword branch create`, the Explorer create form, and the `create_branch` tool append the name to `branches.txt`. The Studio switcher reads that list. A name with no local catalog copy shows as “name only.”
 
 ### 2. The agent can fill a branch, and only a person can merge it
 
