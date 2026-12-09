@@ -61,6 +61,13 @@ pub struct Metric {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ColumnContract {
+    pub table: String,
+    pub missing_declared: Vec<String>,
+    pub undeclared: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VerifiedQuery {
     pub name: String,
     pub sql: String,
@@ -81,7 +88,44 @@ impl ContextManifest {
         names
     }
 
-    /// Merge incoming context by table name. Incoming tables replace same-named ones.
+    /// Compare catalog columns with the columns declared for that table in context.yaml.
+    /// Tables that are not in the catalog are skipped. Tables with no context entry are skipped.
+    pub fn column_contracts(&self, actual: &[(String, Vec<String>)]) -> Vec<ColumnContract> {
+        let mut out = Vec::new();
+        for (table_name, columns) in actual {
+            let Some(declared) = self
+                .tables
+                .iter()
+                .find(|table| table.name.eq_ignore_ascii_case(table_name))
+            else {
+                continue;
+            };
+            let declared_names: Vec<String> = declared
+                .columns
+                .iter()
+                .map(|column| column.name.to_lowercase())
+                .collect();
+            let actual_names: Vec<String> = columns.iter().map(|name| name.to_lowercase()).collect();
+            let missing_declared: Vec<String> = declared
+                .columns
+                .iter()
+                .filter(|column| !actual_names.iter().any(|name| name == &column.name.to_lowercase()))
+                .map(|column| column.name.clone())
+                .collect();
+            let undeclared: Vec<String> = columns
+                .iter()
+                .filter(|name| !declared_names.iter().any(|declared| declared == &name.to_lowercase()))
+                .cloned()
+                .collect();
+            out.push(ColumnContract {
+                table: declared.name.clone(),
+                missing_declared,
+                undeclared,
+            });
+        }
+        out
+    }
+
     pub fn merge_from(&mut self, incoming: &ContextManifest) {
         for domain in &incoming.domains {
             if !self.domains.iter().any(|d| d.name == domain.name) {
@@ -105,5 +149,40 @@ impl ContextManifest {
                 self.verified_queries.push(query.clone());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_contract_lists_missing_and_undeclared() {
+        let context = ContextManifest {
+            schema_version: 1,
+            domains: Vec::new(),
+            tables: vec![TableContext {
+                name: "analytics.events".into(),
+                description: String::new(),
+                columns: vec![
+                    ColumnContext {
+                        name: "id".into(),
+                        description: String::new(),
+                        pii: false,
+                    },
+                    ColumnContext {
+                        name: "email".into(),
+                        description: String::new(),
+                        pii: true,
+                    },
+                ],
+            }],
+            relationships: Vec::new(),
+            metrics: Vec::new(),
+            verified_queries: Vec::new(),
+        };
+        let report = context.column_contracts(&[("analytics.events".into(), vec!["id".into(), "note".into()])]);
+        assert_eq!(report[0].missing_declared, vec!["email"]);
+        assert_eq!(report[0].undeclared, vec!["note"]);
     }
 }

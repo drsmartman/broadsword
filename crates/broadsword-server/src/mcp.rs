@@ -8,6 +8,7 @@ pub struct McpContext<'a> {
     pub context: &'a ContextManifest,
     pub project: &'a ProjectManifest,
     pub session: &'a QuerySession,
+    pub workspace_root: &'a std::path::Path,
 }
 
 pub fn handle_mcp(ctx: &McpContext<'_>, request: &Value) -> Value {
@@ -251,12 +252,46 @@ fn call_tool(ctx: &McpContext<'_>, params: &Value) -> std::result::Result<Value,
             let name = required_str(&args, "name")?;
             run_pipeline(ctx, name)?
         }
+        "ingest_file" => ingest_tool(ctx, &args)?,
         _ => return Err(format!("unknown tool {name}")),
     };
     Ok(json!({
         "content": [{ "type": "text", "text": text }],
         "isError": false
     }))
+}
+
+fn ingest_tool(ctx: &McpContext<'_>, args: &Value) -> std::result::Result<String, String> {
+    let path = required_str(args, "path")?;
+    let table = required_str(args, "table")?;
+    let branch = args
+        .get("branch")
+        .and_then(Value::as_str)
+        .unwrap_or("main");
+    let requested = std::fs::canonicalize(path).map_err(|err| err.to_string())?;
+    let root = ctx
+        .workspace_root
+        .canonicalize()
+        .map_err(|err| err.to_string())?;
+    if !requested.starts_with(&root) {
+        return Err("ingest path must stay inside the workspace".into());
+    }
+    let ident = parse_table(table)?;
+    let response = ctx
+        .catalog
+        .ingest_file(branch, &ident, &requested)
+        .map_err(|err| err.to_string())?;
+    let columns = response.columns.clone();
+    let contracts = ctx
+        .context
+        .column_contracts(&[(ident.fqn(), columns.clone())]);
+    Ok(serde_json::json!({
+        "table": ident.fqn(),
+        "branch": response.branch,
+        "columns": columns,
+        "column_contract": contracts
+    })
+    .to_string())
 }
 
 fn run_pipeline(ctx: &McpContext<'_>, name: &str) -> std::result::Result<String, String> {
@@ -330,7 +365,8 @@ fn tool_defs() -> Value {
         { "name": "switch_branch", "description": "Switch the catalog current branch", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
         { "name": "query", "description": "Run governed SQL on a branch", "inputSchema": { "type": "object", "properties": { "sql": { "type": "string" }, "branch": { "type": "string" } }, "required": ["sql"] } },
         { "name": "diff_branch", "description": "Snapshot diff of a branch against a base", "inputSchema": { "type": "object", "properties": { "branch": { "type": "string" }, "base": { "type": "string" } }, "required": ["branch"] } },
-        { "name": "run_pipeline", "description": "Run a named SQL pipeline from project.yaml", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } }
+        { "name": "run_pipeline", "description": "Run a named SQL pipeline from project.yaml", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
+        { "name": "ingest_file", "description": "Register a CSV or text file that already sits inside the workspace as a table", "inputSchema": { "type": "object", "properties": { "path": { "type": "string" }, "table": { "type": "string" }, "branch": { "type": "string" } }, "required": ["path", "table"] } }
     ])
 }
 
@@ -375,6 +411,7 @@ mod tests {
             context: &context,
             project: &project,
             session: &session,
+            workspace_root: dir.path(),
         };
         let denied = handle_mcp(
             &ctx,

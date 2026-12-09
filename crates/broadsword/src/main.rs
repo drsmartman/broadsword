@@ -291,6 +291,7 @@ fn cmd_mcp(path: &PathBuf, role: &str) -> Result<()> {
                 context: &context,
                 project: &project,
                 session: &session,
+                workspace_root: workspace.root(),
             },
             &request,
         );
@@ -339,6 +340,7 @@ fn cmd_pipeline(path: &PathBuf, action: PipelineCommands) -> Result<()> {
                     context: &context,
                     project: &project,
                     session: &session,
+                    workspace_root: workspace.root(),
                 },
                 &serde_json::json!({
                     "jsonrpc": "2.0",
