@@ -296,6 +296,24 @@ export async function fetchGovernance(): Promise<Governance> {
   );
 }
 
+export async function mergeBranch(name: string, into = "main"): Promise<string[]> {
+  return liveOrSample(
+    async () => {
+      const body = await readJson<{ updated_tables: string[] }>(
+        await fetch(`/api/v1/branches/${encodeURIComponent(name)}/merge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ into }),
+        }),
+      );
+      return body.updated_tables ?? [];
+    },
+    () => {
+      throw new Error("Merge runs on a live workspace. Agents cannot merge.");
+    },
+  );
+}
+
 export async function fetchDataDiff(branch: string, table: string): Promise<RowDiff> {
   return liveOrSample(
     async () =>

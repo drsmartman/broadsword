@@ -383,12 +383,26 @@ async fn diff_branch(
 
 async fn merge_branch(
     State(state): State<AppState>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
     Json(body): Json<MergeBranchRequest>,
-) -> impl IntoResponse {
+) -> Result<Json<serde_json::Value>, Response> {
+    let role_name = role_from(&headers, "engineer");
+    if let Ok((project, _, _)) = load_manifests(&state.workspace) {
+        let blocked = role_name == "agent"
+            || project
+                .role(&role_name)
+                .map(|role| !role.can_write_main)
+                .unwrap_or(false);
+        if blocked {
+            return Err(bad_request(
+                "only a person can merge. Agents cannot.",
+            ));
+        }
+    }
     match state.catalog.merge_branch(&name, &body.into) {
-        Ok(updated) => Json(serde_json::json!({ "updated_tables": updated })).into_response(),
-        Err(err) => map_err(err),
+        Ok(updated) => Ok(Json(serde_json::json!({ "updated_tables": updated }))),
+        Err(err) => Err(map_err(err)),
     }
 }
 
