@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
-import { fetchCatalogTree, type CatalogTree } from "../api";
+import { createBranch, fetchCatalogTree, type CatalogTree } from "../api";
 
-export default function ExplorerPage({ branch }: { branch: string }) {
+export default function ExplorerPage({
+  branch,
+  onCreated,
+}: {
+  branch: string;
+  onCreated: (name: string) => void;
+}) {
   const [tree, setTree] = useState<CatalogTree | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     setTree(null);
@@ -12,29 +20,56 @@ export default function ExplorerPage({ branch }: { branch: string }) {
       .catch((err: Error) => setError(err.message));
   }, [branch]);
 
-  if (error) {
-    return (
-      <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
-        {error}
-      </div>
-    );
-  }
-
-  if (!tree) {
-    return <p className="text-slate-400">Loading lakehouse…</p>;
-  }
-
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold text-white">Lakehouse explorer</h1>
         <p className="text-sm text-slate-400">
-          Branch <code className="text-sky-300">{tree.branch}</code>
+          Branch <code className="text-sky-300">{tree?.branch ?? branch}</code>
         </p>
       </div>
-      {tree.namespaces.length === 0 ? (
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setCreating(true);
+          setError(null);
+          try {
+            const created = await createBranch(name, branch);
+            setName("");
+            onCreated(created.name);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setCreating(false);
+          }
+        }}
+      >
+        <input
+          className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+          placeholder="feat/name"
+          aria-label="New branch name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button
+          type="submit"
+          className="rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+          disabled={creating || name.trim() === ""}
+        >
+          {creating ? "Creating…" : `Create from ${branch}`}
+        </button>
+      </form>
+      {error ? (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
+          {error}
+        </div>
+      ) : null}
+      {!tree ? <p className="text-slate-400">Loading lakehouse…</p> : null}
+      {tree && tree.namespaces.length === 0 ? (
         <p className="text-slate-400">No namespaces yet.</p>
-      ) : (
+      ) : null}
+      {tree && tree.namespaces.length > 0 ? (
         <div className="space-y-3">
           {tree.namespaces.map((ns) => (
             <section
@@ -66,7 +101,7 @@ export default function ExplorerPage({ branch }: { branch: string }) {
             </section>
           ))}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

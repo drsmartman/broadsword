@@ -6,6 +6,7 @@ import {
   getStoredBranch,
   setStoredBranch,
   switchBranch,
+  getDataMode,
   type BranchInfo,
   type WorkspaceInfo,
 } from "./api";
@@ -13,10 +14,12 @@ import OverviewPage from "./pages/OverviewPage";
 import ConfigPage from "./pages/ConfigPage";
 import ValidationPage from "./pages/ValidationPage";
 import ExplorerPage from "./pages/ExplorerPage";
+import SqlPage from "./pages/SqlPage";
+import DiffPage from "./pages/DiffPage";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   [
-    "rounded-md px-3 py-2 text-sm font-medium transition",
+    "block rounded-md px-3 py-2 text-sm font-medium transition",
     isActive
       ? "bg-sky-500/20 text-sky-200"
       : "text-slate-300 hover:bg-slate-800 hover:text-white",
@@ -28,6 +31,7 @@ export default function App() {
   const [branch, setBranch] = useState<string>(getStoredBranch() || "main");
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [sample, setSample] = useState(false);
 
   useEffect(() => {
     Promise.all([fetchWorkspace(), fetchBranches()])
@@ -37,6 +41,7 @@ export default function App() {
         const initial = getStoredBranch() || ws.current_branch || "main";
         setBranch(initial);
         setStoredBranch(initial);
+        setSample(getDataMode() === "sample");
       })
       .catch((err: Error) => setError(err.message));
   }, [tick]);
@@ -96,13 +101,19 @@ export default function App() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[14rem_1fr]">
-        <aside className="space-y-1">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 lg:flex-row">
+        <nav className="relative z-20 flex shrink-0 flex-wrap gap-1 lg:w-52 lg:flex-col">
           <NavLink to="/" end className={navClass}>
             Overview
           </NavLink>
           <NavLink to="/explorer" className={navClass}>
             Explorer
+          </NavLink>
+          <NavLink to="/sql" className={navClass}>
+            SQL
+          </NavLink>
+          <NavLink to="/diff" className={navClass}>
+            Diff
           </NavLink>
           <NavLink to="/config" className={navClass}>
             Config
@@ -110,9 +121,14 @@ export default function App() {
           <NavLink to="/validation" className={navClass}>
             Validation
           </NavLink>
-        </aside>
+        </nav>
 
-        <main className="min-w-0">
+        <main className="relative z-0 min-w-0 flex-1">
+          {sample ? (
+            <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+              Sample workspace. This view uses the demo lakehouse until a Broadsword control plane is connected.
+            </div>
+          ) : null}
           {error ? (
             <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
               {error}
@@ -120,7 +136,21 @@ export default function App() {
           ) : null}
           <Routes>
             <Route path="/" element={<OverviewPage workspace={workspace} />} />
-            <Route path="/explorer" element={<ExplorerPage branch={branch} />} />
+            <Route
+              path="/explorer"
+              element={
+                <ExplorerPage
+                  branch={branch}
+                  onCreated={async (name) => {
+                    await switchBranch(name);
+                    setBranch(name);
+                    setTick((t) => t + 1);
+                  }}
+                />
+              }
+            />
+            <Route path="/sql" element={<SqlPage branch={branch} />} />
+            <Route path="/diff" element={<DiffPage branch={branch} />} />
             <Route path="/config" element={<ConfigPage workspace={workspace} />} />
             <Route path="/validation" element={<ValidationPage />} />
           </Routes>

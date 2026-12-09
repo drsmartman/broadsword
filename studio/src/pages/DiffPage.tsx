@@ -1,0 +1,86 @@
+import { useEffect, useState } from "react";
+import { fetchBranchDiff, type BranchDiffEntry } from "../api";
+
+export default function DiffPage({ branch }: { branch: string }) {
+  const [rows, setRows] = useState<BranchDiffEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRows(null);
+    setError(null);
+    fetchBranchDiff(branch)
+      .then(setRows)
+      .catch((err: Error) => setError(err.message));
+  }, [branch]);
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold text-white">Data diff</h1>
+        <p className="text-sm text-slate-400">
+          <code className="text-sky-300">{branch}</code> compared with{" "}
+          <code className="text-sky-300">main</code>
+        </p>
+      </div>
+      {branch === "main" ? (
+        <p className="text-sm text-slate-400">
+          Switch to a feature branch to see tables that moved ahead of main.
+        </p>
+      ) : null}
+      {error ? (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
+          {error}
+        </div>
+      ) : null}
+      {!rows && !error ? <p className="text-slate-400">Comparing snapshots…</p> : null}
+      {rows ? (
+        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+          <table className="min-w-full text-left text-sm">
+            <thead className="text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2 font-medium">Table</th>
+                <th className="px-4 py-2 font-medium">Status</th>
+                <th className="px-4 py-2 font-medium">Branch snapshot</th>
+                <th className="px-4 py-2 font-medium">Main snapshot</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800">
+              {rows.length === 0 ? (
+                <tr>
+                  <td className="px-4 py-3 text-slate-500" colSpan={4}>
+                    No tables to compare
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => (
+                  <tr key={`${row.namespace}.${row.table}`}>
+                    <td className="px-4 py-3 text-slate-100">
+                      {row.namespace}.{row.table}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Status status={row.status} />
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">{row.branch_snapshot ?? "—"}</td>
+                    <td className="px-4 py-3 text-slate-300">{row.main_snapshot ?? "—"}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Status({ status }: { status: string }) {
+  const tone =
+    status === "advanced"
+      ? "bg-sky-500/15 text-sky-200"
+      : status === "conflict" || status === "diverged"
+        ? "bg-rose-500/15 text-rose-200"
+        : "bg-slate-800 text-slate-300";
+  return (
+    <span className={`rounded-full px-2 py-1 text-xs font-medium ${tone}`}>{status}</span>
+  );
+}
