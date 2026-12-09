@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
-import { fetchBranchDiff, fetchDataDiff, type BranchDiffEntry, type RowDiff } from "../api";
+import {
+  fetchBranchDiff,
+  fetchDataDiff,
+  mergeBranch,
+  type BranchDiffEntry,
+  type RowDiff,
+} from "../api";
 
 export default function DiffPage({ branch }: { branch: string }) {
   const [rows, setRows] = useState<BranchDiffEntry[] | null>(null);
   const [rowDiff, setRowDiff] = useState<RowDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
+  const [merged, setMerged] = useState<string[] | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     setRows(null);
@@ -19,7 +28,7 @@ export default function DiffPage({ branch }: { branch: string }) {
         setRowDiff(diff);
       })
       .catch((err: Error) => setError(err.message));
-  }, [branch]);
+  }, [branch, reload]);
 
   return (
     <div className="space-y-4">
@@ -29,6 +38,7 @@ export default function DiffPage({ branch }: { branch: string }) {
           <code className="text-sky-300">{branch}</code> compared with{" "}
           <code className="text-sky-300">main</code>
         </p>
+        <p className="text-sm text-slate-300">Only a person can merge. Agents cannot.</p>
       </div>
       {branch === "main" ? (
         <p className="text-sm text-slate-400">
@@ -88,6 +98,37 @@ export default function DiffPage({ branch }: { branch: string }) {
           </p>
           <RowList title="Added" rows={rowDiff.added} />
           <RowList title="Removed" rows={rowDiff.removed} />
+        </section>
+      ) : null}
+      {branch !== "main" ? (
+        <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <button
+            type="button"
+            className="rounded-md bg-sky-500 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-60"
+            disabled={merging}
+            onClick={async () => {
+              setMerging(true);
+              setError(null);
+              try {
+                const updated = await mergeBranch(branch, "main");
+                setMerged(updated);
+                setReload((value) => value + 1);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setMerging(false);
+              }
+            }}
+          >
+            {merging ? "Merging…" : `Merge ${branch} into main`}
+          </button>
+          {merged ? (
+            <p className="text-sm text-emerald-300">
+              {merged.length === 0
+                ? "Merged into main. No tables changed."
+                : `Merged into main: ${merged.join(", ")}`}
+            </p>
+          ) : null}
         </section>
       ) : null}
     </div>

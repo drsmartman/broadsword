@@ -398,6 +398,12 @@ mod tests {
     use broadsword_core::{ContextManifest, ProjectManifest};
 
     #[test]
+    fn tool_list_has_no_merge() {
+        let text = tool_defs().to_string();
+        assert!(!text.to_lowercase().contains("merge"));
+    }
+
+    #[test]
     fn agent_query_tool_masks_pii_and_blocks_main_writes() {
         let dir = tempfile::tempdir().unwrap();
         let catalog = Catalog::open(dir.path().join("catalog.db"), dir.path().join("data")).unwrap();
