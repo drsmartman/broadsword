@@ -1,0 +1,131 @@
+import { NavLink, Route, Routes } from "react-router-dom";
+import { useEffect, useState } from "react";
+import {
+  fetchBranches,
+  fetchWorkspace,
+  getStoredBranch,
+  setStoredBranch,
+  switchBranch,
+  type BranchInfo,
+  type WorkspaceInfo,
+} from "./api";
+import OverviewPage from "./pages/OverviewPage";
+import ConfigPage from "./pages/ConfigPage";
+import ValidationPage from "./pages/ValidationPage";
+import ExplorerPage from "./pages/ExplorerPage";
+
+const navClass = ({ isActive }: { isActive: boolean }) =>
+  [
+    "rounded-md px-3 py-2 text-sm font-medium transition",
+    isActive
+      ? "bg-sky-500/20 text-sky-200"
+      : "text-slate-300 hover:bg-slate-800 hover:text-white",
+  ].join(" ");
+
+export default function App() {
+  const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
+  const [branches, setBranches] = useState<BranchInfo[]>([]);
+  const [branch, setBranch] = useState<string>(getStoredBranch() || "main");
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    Promise.all([fetchWorkspace(), fetchBranches()])
+      .then(([ws, br]) => {
+        setWorkspace(ws);
+        setBranches(br);
+        const initial = getStoredBranch() || ws.current_branch || "main";
+        setBranch(initial);
+        setStoredBranch(initial);
+      })
+      .catch((err: Error) => setError(err.message));
+  }, [tick]);
+
+  async function onBranchChange(next: string) {
+    try {
+      await switchBranch(next);
+      setBranch(next);
+      setTick((t) => t + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/20 text-sm font-bold text-sky-300">
+              BS
+            </div>
+            <div>
+              <div className="text-sm font-semibold tracking-wide text-white">
+                Broadsword Studio
+              </div>
+              <div className="text-xs text-slate-400">
+                {workspace ? workspace.name : "loading workspace…"}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-xs text-slate-400">
+              Branch
+              <select
+                className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
+                value={branch}
+                onChange={(e) => onBranchChange(e.target.value)}
+              >
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {workspace?.healthy ? (
+              <span className="rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300">
+                healthy
+              </span>
+            ) : (
+              <span className="rounded-full bg-amber-500/15 px-2 py-1 text-xs text-amber-300">
+                checking
+              </span>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[14rem_1fr]">
+        <aside className="space-y-1">
+          <NavLink to="/" end className={navClass}>
+            Overview
+          </NavLink>
+          <NavLink to="/explorer" className={navClass}>
+            Explorer
+          </NavLink>
+          <NavLink to="/config" className={navClass}>
+            Config
+          </NavLink>
+          <NavLink to="/validation" className={navClass}>
+            Validation
+          </NavLink>
+        </aside>
+
+        <main className="min-w-0">
+          {error ? (
+            <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
+              {error}
+            </div>
+          ) : null}
+          <Routes>
+            <Route path="/" element={<OverviewPage workspace={workspace} />} />
+            <Route path="/explorer" element={<ExplorerPage branch={branch} />} />
+            <Route path="/config" element={<ConfigPage workspace={workspace} />} />
+            <Route path="/validation" element={<ValidationPage />} />
+          </Routes>
+        </main>
+      </div>
+    </div>
+  );
+}

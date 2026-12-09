@@ -1,0 +1,21 @@
+[package]
+name = "broadsword"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Broadsword CLI — Git-native data & AI studio"
+default-run = "broadsword"
+
+[[bin]]
+name = "broadsword"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+broadsword-catalog = { workspace = true }
+broadsword-core = { workspace = true }
+broadsword-server = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

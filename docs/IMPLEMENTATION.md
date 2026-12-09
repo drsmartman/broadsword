@@ -1,0 +1,90 @@
+# Broadsword Implementation Plan
+
+Apache-2.0 open-source **Git-native data & AI studio**: a control plane and Studio portal over an Iceberg lakehouse. Small teams get a cohesive workspace; data stays portable to any Iceberg client.
+
+## Product framing
+
+| Choice | Decision |
+|--------|----------|
+| What we ship | Control plane + Studio UI + CLI over open lakehouse standards |
+| What we do not invent | A proprietary warehouse format |
+| Language | **Rust** single binary (`broadsword`) for control plane + CLI |
+| Catalog | Standards-compliant Iceberg REST Catalog (SQLite default, Postgres later) |
+| Branching (MVP) | Catalog-level snapshot-pointer branches; `main` stays standard Iceberg |
+| Studio | TypeScript + React + Vite + Tailwind from day one, beside every CLI capability |
+| License | Apache 2.0 |
+
+```
+  CLI / Studio / MCP
+           |
+           v
+  +-------------------------------+
+  | Broadsword control plane      |
+  |  project.yaml + context.yaml  |
+  |  branch pointer store         |
+  |  policy / guardrails          |
+  |  DuckDB + Arrow Flight        |
+  +---------------+---------------+
+                  |
+                  v
+  Iceberg REST Catalog  -->  object store (local / MinIO / S3 / GCS / R2)
+```
+
+## Milestone map
+
+### Milestone 0 — Workspace schemas, CLI, Studio shell (done)
+
+**Outcome:** `broadsword init` / `validate` / `up` work; Studio opens at `http://localhost:8080` and shows workspace status and validation.
+
+- `project.yaml` and `context.yaml` schemas + templates
+- CLI: `init`, `validate`, `up` (local control plane + Studio)
+- Studio shell: project overview, config viewer, validation panel
+- `docker-compose.yml` (server + MinIO + Studio)
+- OpenSpec change: `01-workspace-schemas-cli-studio`
+
+### Milestone 1 — Iceberg REST Catalog + zero-copy branches (done — MVP)
+
+**Outcome:** Create/list/switch/diff/merge catalog branches without copying Parquet files; DuckDB queries scoped to the active branch.
+
+- Embedded SQLite catalog with Iceberg REST–compatible subset under `/catalog/v1`
+- Zero-copy branch pointer metadata; conflict-aware merge
+- Branch-scoped DuckDB SQL via `POST /api/v1/sql`
+- CLI: `branch`, `diff`
+- Studio: lakehouse explorer + branch switcher
+- OpenSpec change: `02-iceberg-catalog-and-branching`
+- Verification: `docs/VERIFICATION-M1.md`
+
+### Milestone 2 — Governed MCP + agent guardrails
+
+**Outcome:** Agents connect via `/mcp`, read `context.yaml`, work on feature branches, cannot write `main`.
+
+- MCP tools/resources over Streamable HTTP + stdio
+- Deterministic guards: no agent writes to `main`, PII masking, scan/timeout limits
+- Studio: MCP connection status + guardrail indicators
+
+### Milestone 3 — SQL workbench + visual Data Diff
+
+**Outcome:** Monaco SQL workbench + branch Data Diff (schema + row deltas) in Studio.
+
+### Milestone 4 — Pipelines & Data CI (Phase 2)
+
+dlt/dbt runners, Data PR bot, lakehouse autopilot (compaction / snapshot expiry).
+
+### Milestone 5 — Scale & enterprise governance (Phase 3)
+
+Query routing to Trino/ClickHouse/Spark, OPA/Cedar policy, OIDC multi-project.
+
+### Milestone 6 — Unstructured + ecosystem bridges (Phase 4)
+
+Document refinery to Iceberg; bidirectional context sync with external catalogs.
+
+## Non-negotiables
+
+- Zero JVM for MVP cold start
+- `broadsword up` healthy in under 10 seconds on a laptop
+- Data remains readable by Spark, Trino, PyIceberg, and other Iceberg clients
+- Studio ships with every milestone that adds user-facing capability
+
+## Working agreement
+
+Document and implement in parallel: OpenSpec change artifacts define the slice; code lands in the same milestone. Prefer vertical slices (schema → CLI → API → Studio) over backend-only phases.

@@ -1,0 +1,30 @@
+schema: spec-driven
+
+context: |
+  Broadsword is an Apache-2.0 open-source Git-native data & AI studio (control plane + Studio UI + CLI).
+  Control plane language: Rust single binary. Studio: TypeScript + React + Vite + Tailwind.
+  Catalog: Iceberg REST Catalog; SQLite default, PostgreSQL for production later.
+  MVP branching: catalog-level Iceberg snapshot-pointer branches; main remains standard Iceberg.
+  Zero JVM for MVP. broadsword up must be healthy in under 10 seconds on a laptop.
+  Studio ships with every user-facing milestone (do not ship CLI-only slices).
+  Product docs: docs/project.md (PRD) and docs/IMPLEMENTATION.md (roadmap).
+
+rules:
+  proposal:
+    - Always state what is out of scope for this change
+    - Tie scope to a milestone in docs/IMPLEMENTATION.md
+  design:
+    - Prefer standards (Iceberg REST, Arrow, MCP) over proprietary formats
+    - Call out Studio surfaces that accompany backend work
+  tasks:
+    - Include verification steps for CLI and Studio
+    - "Prefer vertical slices: schema to API/CLI to Studio"
+
+operations:
+  apply:
+    guidance:
+      - Keep test summaries concise
+      - Verify Studio loads when UI tasks are in scope
+  archive:
+    guidance:
+      - Summarize the archive outcome before finishing

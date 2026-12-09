@@ -1,0 +1,104 @@
+use std::fs;
+use std::path::Path;
+
+use crate::error::{BroadswordError, Result};
+
+pub fn init_workspace(root: &Path, name: &str) -> Result<()> {
+    if root.exists() {
+        let project = root.join("project.yaml");
+        let context = root.join("context.yaml");
+        if project.exists() || context.exists() {
+            return Err(BroadswordError::Message(format!(
+                "refusing to overwrite existing Broadsword workspace at {}",
+                root.display()
+            )));
+        }
+    } else {
+        fs::create_dir_all(root)?;
+    }
+
+    fs::create_dir_all(root.join(".broadsword"))?;
+    fs::create_dir_all(root.join("data"))?;
+
+    fs::write(root.join("project.yaml"), project_template(name))?;
+    fs::write(root.join("context.yaml"), context_template(name))?;
+    fs::write(
+        root.join(".broadsword").join("README.md"),
+        "# Broadsword local state\n\nThis directory holds local runtime metadata. Do not commit secrets here.\n",
+    )?;
+
+    Ok(())
+}
+
+pub fn project_template(name: &str) -> String {
+    format!(
+        r#"# Broadsword workspace manifest
+schema_version: 1
+name: {name}
+
+storage:
+  - kind: local
+    name: lake
+    path: ./data
+  # Uncomment for docker-compose MinIO:
+  # - kind: minio
+  #   name: minio
+  #   endpoint: http://127.0.0.1:9000
+  #   bucket: broadsword
+  #   region: us-east-1
+  #   access_key_env: MINIO_ROOT_USER
+  #   secret_key_env: MINIO_ROOT_PASSWORD
+
+databases: []
+
+compute:
+  max_bytes_scanned: 53687091200
+  query_timeout_secs: 60
+
+roles:
+  - name: agent
+    can_write_main: false
+    mask_pii: true
+  - name: engineer
+    can_write_main: true
+    mask_pii: false
+"#
+    )
+}
+
+pub fn context_template(name: &str) -> String {
+    format!(
+        r#"# Broadsword semantic / AI context
+schema_version: 1
+
+domains:
+  - name: analytics
+    description: Default domain for {name}
+
+tables:
+  - name: analytics.example_events
+    description: Placeholder example table — replace with your first curated dataset
+    columns:
+      - name: event_id
+        description: Unique event identifier
+        pii: false
+      - name: email
+        description: User email (example PII tag)
+        pii: true
+
+relationships: []
+
+metrics:
+  - name: event_count
+    formula: count(*)
+    description: Total events
+
+verified_queries:
+  - name: count_events
+    description: Smoke-test query once tables exist
+    sql: |
+      select count(*) as event_count
+      from analytics.example_events
+"#
+    )
+}
