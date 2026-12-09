@@ -4,17 +4,21 @@ Status: proposal for review. External systems stay stubs until a later decision.
 
 ## 1. What Broadsword is
 
-Broadsword is one program a small team runs on a single computer. It keeps tables as files in an Iceberg layout, tracks those tables in a local catalog, and runs SQL with DuckDB. A person uses the Studio website. A coding agent uses the same workspace through MCP. Definitions live in two text files, `project.yaml` and `context.yaml`, which belong in Git beside the code. Copies of the data are named branches: pointers to table versions, without a second copy of the files. The branch named `main` is the copy the team keeps.
+Broadsword is the platform that puts all of a team’s data in one place: catalog, SQL, pipelines, governance, and review. A person works in the Studio portal. An agent is a first-class user of the same platform, through MCP, with the same permissions and the same branch. Definitions live in Git (`project.yaml` and `context.yaml`). Tables stay in an open format (Iceberg) so the data is not locked inside the product.
+
+It is opinionated and pluggable at the same time. Out of the box it ships compute (DuckDB), a catalog, branches, guards, the portal, and the agent tools, so a team can start without assembling a stack. Compute, transforms, and catalogs are plugs: Trino, Spark, or ClickHouse can take large scans; dbt or dlt can run a pipeline; OpenMetadata, DataHub, or Unity can receive context. Those plugs stay stubs until we connect them. The default path already runs.
+
+Where hosted platforms keep the warehouse, the catalog, the jobs, and the agent’s permissions in their account, Broadsword keeps the reviewable history in the customer’s Git repo and lets the agent work on a branch a person merges. That is the lead: one platform, agent-first, with a portal, and a set of features those products do not put in the commit.
 
 ## 2. Who it is for
 
-**Primary person.** The engineer at a small company who owns the tables and has no data-platform team. They need to bring data in, check that it matches the description, run SQL, and hand clean tables to other people and to agents.
+**Agent, first.** A coding agent connected at `http://localhost:8080/mcp` or through `broadsword mcp`. It reads `context.yaml`, creates a feature branch, and runs SQL and pipelines there. The platform blocks the `agent` role from writing `main` and masks columns tagged `pii: true`. The person sees the same work in Studio.
 
-**Agent user.** A coding agent connected at `http://localhost:8080/mcp` or through `broadsword mcp`. It reads `context.yaml`, creates a feature branch, and runs SQL and SQL pipelines there. The server blocks the `agent` role from writing `main`, and it masks columns tagged `pii: true`.
+**Person.** The engineer who owns the tables. They register data, check it, query it, run pipelines, and merge a branch from the portal. They do not operate a separate warehouse, catalog, and job system.
 
 ## 3. Platform gap map
 
-Snowflake and Databricks ship a hosted warehouse with a catalog, jobs, governance, and BI in one account. Broadsword is the single-computer workspace around the files.
+The table is the rest of the unified platform. Snowflake and Databricks already sell these as one account. Broadsword’s job is to cover them inside this one product, with the agent and the Git history included.
 
 Status words: **real** (works on this node), **stub** (a hook is present, the external system is not connected), **absent** (no product behavior yet).
 
@@ -39,7 +43,7 @@ Git tracks `project.yaml` and `context.yaml`. Checking out a Git branch does not
 
 ## 4. Wedge
 
-These are the behaviors worth building toward. Hosted warehouses can add a similar button. They keep the source of truth in their account. The agent’s reviewable history is the customer’s Git repo.
+These are the features that carry the platform past a hosted warehouse. Each one is agent-first and shows up in the portal. The reviewable record stays in Git.
 
 ### 1. The Git branch and the data branch share one name, recorded in the commit
 
