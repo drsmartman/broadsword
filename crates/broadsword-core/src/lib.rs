@@ -2,14 +2,20 @@
 
 mod context;
 mod error;
+mod oidc;
+mod process;
 mod project;
+mod sync;
 mod templates;
 mod validate;
 mod workspace;
 
 pub use context::*;
 pub use error::*;
+pub use oidc::*;
+pub use process::*;
 pub use project::*;
+pub use sync::*;
 pub use templates::*;
 pub use validate::*;
 pub use workspace::*;

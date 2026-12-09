@@ -145,6 +145,57 @@ impl Catalog {
         })
     }
 
+    pub fn autopilot_tick(&self) -> Result<ExpireReport> {
+        let report = self.expire_snapshots()?;
+        let tree = self.tree("main").unwrap_or(crate::types::CatalogTree {
+            branch: "main".into(),
+            namespaces: Vec::new(),
+        });
+        for namespace in tree.namespaces {
+            for table in namespace.tables {
+                if table.files.len() > 1 {
+                    let ident = TableIdent::new(namespace.name.clone(), table.name);
+                    let _ = self.compact_table(&ident, "main");
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    pub fn pr_report(&self, branch: &str, base: &str) -> Result<String> {
+        let snapshot = self.diff_branch(branch, base)?;
+        let mut out = format!("# Data PR `{branch}` against `{base}`\n\n");
+        if snapshot.is_empty() {
+            out.push_str("No table changes.\n");
+            return Ok(out);
+        }
+        out.push_str("| Table | Status | Branch snapshot | Base snapshot |\n");
+        out.push_str("| --- | --- | --- | --- |\n");
+        for entry in &snapshot {
+            out.push_str(&format!(
+                "| {}.{} | {} | {} | {} |\n",
+                entry.namespace,
+                entry.table,
+                entry.status,
+                entry.branch_snapshot.map(|id| id.to_string()).unwrap_or_else(|| "—".into()),
+                entry.base_snapshot.map(|id| id.to_string()).unwrap_or_else(|| "—".into())
+            ));
+            if entry.status != "unchanged" {
+                if let Ok(rows) = self.data_diff(
+                    branch,
+                    base,
+                    &TableIdent::new(&entry.namespace, &entry.table),
+                ) {
+                    out.push_str(&format!(
+                        "\n`{}.{}` row delta: +{} / -{}\n\n",
+                        rows.namespace, rows.table, rows.added_count, rows.removed_count
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn compact_table(&self, ident: &TableIdent, branch: &str) -> Result<usize> {
         let table = self.load_table(ident, branch)?;
         if table.files.len() <= 1 {
@@ -185,19 +236,57 @@ impl Catalog {
                     "text ingest is limited to 1 MiB".into(),
                 ));
             }
-            let body = String::from_utf8_lossy(&bytes).replace('\'', "''");
+            let extracted = if ext == "pdf" {
+                extract_pdf_text(&bytes)
+            } else {
+                String::from_utf8_lossy(&bytes).to_string()
+            };
+            let body = extracted.replace('\'', "''");
             let name = path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("document")
                 .replace('\'', "''");
             format!(
-                "CREATE TABLE {}.{} AS SELECT '{name}' AS path, '{body}' AS body",
+                "CREATE TABLE {}.{} AS SELECT '{name}' AS source_path, '{ext}' AS extractor, '{body}' AS body",
                 ident.namespace, ident.name
             )
         };
         self.execute_sql(&sql, Some(branch))
     }
+}
+
+pub fn extract_pdf_text(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '(' {
+            let mut j = i + 1;
+            let mut literal = String::new();
+            while j < chars.len() && chars[j] != ')' {
+                literal.push(chars[j]);
+                j += 1;
+            }
+            if j < chars.len() && literal.chars().any(|ch| ch.is_ascii_alphanumeric()) {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(&literal);
+            }
+            i = j;
+        }
+        i += 1;
+    }
+    if out.is_empty() {
+        let printable: String = text
+            .chars()
+            .map(|ch| if ch.is_ascii_graphic() || ch == ' ' { ch } else { ' ' })
+            .collect();
+        return printable.split_whitespace().take(80).collect::<Vec<_>>().join(" ");
+    }
+    out
 }
 
 fn row_key(row: &[Value]) -> String {
@@ -249,5 +338,22 @@ mod tests {
         assert_eq!(diff.added_count, 1);
         assert_eq!(diff.removed_count, 0);
         assert_eq!(diff.added[0][0], serde_json::json!(2));
+    }
+
+    #[test]
+    fn pdf_text_and_pr_report() {
+        let text = extract_pdf_text(b"BT (Hello from PDF) Tj ET");
+        assert!(text.contains("Hello from PDF"));
+        let dir = tempfile::tempdir().unwrap();
+        let cat = Catalog::open(dir.path().join("catalog.db"), dir.path().join("data")).unwrap();
+        cat.execute_sql(
+            "CREATE TABLE analytics.events AS SELECT 1 AS id",
+            Some("main"),
+        )
+        .unwrap();
+        cat.create_branch("feat/x", "main").unwrap();
+        let report = cat.pr_report("feat/x", "main").unwrap();
+        assert!(report.contains("feat/x"));
+        assert!(report.contains("analytics.events"));
     }
 }

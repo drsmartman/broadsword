@@ -103,6 +103,7 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
         started_at: Instant::now(),
         studio_dir: studio_dir.clone(),
     };
+    spawn_autopilot(&state);
 
     let api = Router::new()
         .route("/healthz", get(healthz))
@@ -118,6 +119,8 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
         .route("/api/v1/branches/{name}/merge", post(merge_branch))
         .route("/api/v1/catalog/tree", get(catalog_tree))
         .route("/api/v1/sql", post(run_sql))
+        .route("/api/v1/sql/stream", post(sql_stream))
+        .route("/api/v1/notebook", get(notebook_status))
         .route("/mcp", post(mcp_http))
         .route("/api/v1/governance", get(governance_handler))
         .route("/api/v1/branches/{name}/data-diff", get(data_diff_handler))
@@ -499,6 +502,60 @@ async fn compact_handler(
         .compact_table(&ident, &body.branch)
         .map_err(map_err)?;
     Ok(Json(serde_json::json!({ "files": files })))
+}
+
+fn spawn_autopilot(state: &AppState) {
+    let report = validate_workspace(&state.workspace);
+    let Some(project) = report.project else {
+        return;
+    };
+    if !project.autopilot.enabled {
+        return;
+    }
+    let catalog = state.catalog.clone();
+    let secs = project.autopilot.interval_secs.max(30);
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(secs));
+        loop {
+            ticker.tick().await;
+            let catalog = catalog.clone();
+            let _ = tokio::task::spawn_blocking(move || catalog.autopilot_tick()).await;
+        }
+    });
+}
+
+async fn sql_stream(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<SqlRequest>,
+) -> Result<Response, Response> {
+    let Json(response) = run_sql(State(state), headers, Json(body)).await?;
+    let mut lines = String::new();
+    for row in &response.rows {
+        lines.push_str(&serde_json::to_string(row).unwrap_or_else(|_| "[]".into()));
+        lines.push('\n');
+    }
+    Ok((
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/x-ndjson",
+        )],
+        lines,
+    )
+        .into_response())
+}
+
+async fn notebook_status() -> Json<serde_json::Value> {
+    let installed = std::process::Command::new("marimo")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false);
+    Json(serde_json::json!({
+        "installed": installed,
+        "notebook": "notebooks/overview.py",
+        "start": "broadsword notebook"
+    }))
 }
 
 fn load_manifests(

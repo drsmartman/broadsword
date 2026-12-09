@@ -239,7 +239,11 @@ export type Governance = {
     issuer: string | null;
     audience: string | null;
     configured_tokens: number;
+    hmac?: boolean;
   };
+  autopilot?: { enabled: boolean; interval_secs: number };
+  policies?: number;
+  catalog_sync?: string[];
   pipelines: { name: string; branch: string; steps: string[] }[];
 };
 
@@ -291,7 +295,10 @@ function sampleGovernance(): Governance {
       external_engine: null,
       local_engine: "duckdb",
     },
-    auth: { mode: "local", issuer: null, audience: null, configured_tokens: 0 },
+    auth: { mode: "local", issuer: null, audience: null, configured_tokens: 0, hmac: false },
+    autopilot: { enabled: true, interval_secs: 300 },
+    policies: 0,
+    catalog_sync: ["openmetadata", "datahub", "unity"],
     pipelines: [{ name: "count_events", branch: "main", steps: ["count"] }],
   };
 }

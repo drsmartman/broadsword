@@ -90,8 +90,15 @@ pub fn governance_public(project: &ProjectManifest, context: &ContextManifest) -
             "mode": project.auth.mode,
             "issuer": project.auth.issuer,
             "audience": project.auth.audience,
-            "configured_tokens": project.auth.tokens.len()
+            "configured_tokens": project.auth.tokens.len(),
+            "hmac": project.auth.hmac_secret_env.is_some()
         },
+        "autopilot": {
+            "enabled": project.autopilot.enabled,
+            "interval_secs": project.autopilot.interval_secs
+        },
+        "policies": project.policies.len(),
+        "catalog_sync": project.catalog_sync.iter().map(|item| item.kind.clone()).collect::<Vec<_>>(),
         "pipelines": project.pipelines.iter().map(|pipeline| json!({
             "name": pipeline.name,
             "branch": pipeline.branch,
@@ -108,13 +115,22 @@ pub fn authorize(
     if project.auth.mode != "oidc" {
         return Ok(requested_role.to_string());
     }
+    let token = bearer.ok_or_else(|| "oidc mode requires Authorization: Bearer".to_string())?;
+    if let Some(env_name) = &project.auth.hmac_secret_env {
+        let secret = std::env::var(env_name)
+            .map_err(|_| format!("oidc hmac secret env {env_name} is not set"))?;
+        let claims = broadsword_core::verify_hs256(token, &secret).map_err(|err| err.to_string())?;
+        return claims
+            .get("role")
+            .cloned()
+            .ok_or_else(|| "token is missing a role claim".to_string());
+    }
     if project.auth.tokens.is_empty() {
         return Err(
-            "oidc mode is configured without local bearer tokens, and this node does not call a remote issuer"
+            "oidc mode is configured without bearer tokens or an hmac secret, and this node does not call a remote issuer"
                 .into(),
         );
     }
-    let token = bearer.ok_or_else(|| "oidc mode requires Authorization: Bearer".to_string())?;
     project
         .auth
         .tokens
@@ -132,18 +148,29 @@ pub fn session_for_role(
     let role = project
         .role(role_name)
         .ok_or_else(|| format!("unknown role '{role_name}'"))?;
+    let mut pii_columns = if role.mask_pii {
+        context.pii_columns()
+    } else {
+        Vec::new()
+    };
+    let mut row_filters = Vec::new();
+    for policy in &project.policies {
+        if policy.role == role.name {
+            row_filters.push((policy.table.clone(), policy.row_filter.clone()));
+            pii_columns.extend(policy.mask_columns.clone());
+        }
+    }
     Ok(QuerySession {
         can_write_main: role.can_write_main,
-        mask_pii: role.mask_pii,
-        pii_columns: if role.mask_pii {
-            context.pii_columns()
-        } else {
-            Vec::new()
-        },
+        mask_pii: role.mask_pii || !pii_columns.is_empty(),
+        pii_columns,
         max_bytes_scanned: project.compute.max_bytes_scanned,
         timeout_secs: project.compute.query_timeout_secs,
         small_query_max_bytes: project.routing.small_query_max_bytes,
         external_engine: project.routing.external_engine.clone(),
+        external_engine_url: project.routing.external_engine_url.clone(),
+        role_name: role.name.clone(),
+        row_filters,
     })
 }
 
@@ -237,6 +264,15 @@ fn run_pipeline(ctx: &McpContext<'_>, name: &str) -> std::result::Result<String,
         .project
         .pipeline(name)
         .ok_or_else(|| format!("unknown pipeline '{name}'"))?;
+    if let Some((program, args)) = broadsword_core::runner_command(&pipeline.runner) {
+        let dir = pipeline
+            .project_dir
+            .as_deref()
+            .map(std::path::Path::new)
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let text = broadsword_core::run_tool(program, &args, dir).map_err(|err| err.to_string())?;
+        return Ok(text);
+    }
     let mut results = Vec::new();
     for step in &pipeline.steps {
         let response = ctx

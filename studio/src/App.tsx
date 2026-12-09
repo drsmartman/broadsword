@@ -18,6 +18,7 @@ import SqlPage from "./pages/SqlPage";
 import DiffPage from "./pages/DiffPage";
 import GovernancePage from "./pages/GovernancePage";
 import PipelinesPage from "./pages/PipelinesPage";
+import NotebookPage from "./pages/NotebookPage";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -123,6 +124,9 @@ export default function App() {
           <NavLink to="/governance" className={navClass}>
             Governance
           </NavLink>
+          <NavLink to="/notebook" className={navClass}>
+            Notebook
+          </NavLink>
           <NavLink to="/config" className={navClass}>
             Config
           </NavLink>
@@ -161,6 +165,7 @@ export default function App() {
             <Route path="/diff" element={<DiffPage branch={branch} />} />
             <Route path="/pipelines" element={<PipelinesPage />} />
             <Route path="/governance" element={<GovernancePage />} />
+            <Route path="/notebook" element={<NotebookPage />} />
             <Route path="/config" element={<ConfigPage workspace={workspace} />} />
             <Route path="/validation" element={<ValidationPage />} />
           </Routes>

@@ -70,6 +70,14 @@ enum Commands {
         #[command(subcommand)]
         action: ContextCommands,
     },
+    /// Markdown data-PR report for a branch
+    PrReport {
+        branch: String,
+        #[arg(long, default_value = "main")]
+        base: String,
+    },
+    /// Start a Marimo notebook when the marimo binary is installed
+    Notebook,
     /// Drop unreferenced snapshots and compact a table to one file
     Maintain {
         #[command(subcommand)]
@@ -89,6 +97,8 @@ enum PipelineCommands {
 enum ContextCommands {
     Export,
     Import { file: PathBuf },
+    /// Write context documents for OpenMetadata, DataHub, and Unity targets
+    Sync,
 }
 
 #[derive(Subcommand, Debug)]
@@ -253,6 +263,8 @@ async fn run() -> Result<()> {
         Commands::Pipeline { action } => cmd_pipeline(&path, action),
         Commands::Ingest { file, table, branch } => cmd_ingest(&path, &file, &table, &branch),
         Commands::Context { action } => cmd_context(&path, action),
+        Commands::PrReport { branch, base } => cmd_pr_report(&path, &branch, &base),
+        Commands::Notebook => cmd_notebook(&path),
         Commands::Maintain { action } => cmd_maintain(&path, action),
     }
 }
@@ -375,6 +387,22 @@ fn cmd_context(path: &PathBuf, action: ContextCommands) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&context)?);
             Ok(())
         }
+        ContextCommands::Sync => {
+            let (project, context, _) = manifests(&workspace)?;
+            if project.catalog_sync.is_empty() {
+                println!("{}", broadsword_core::context_sync_document(&context, "file"));
+                return Ok(());
+            }
+            for target in &project.catalog_sync {
+                let body = broadsword_core::context_sync_document(&context, &target.kind);
+                let file = workspace
+                    .state_dir()
+                    .join(format!("sync-{}.json", target.kind));
+                std::fs::write(&file, serde_json::to_string_pretty(&body)?)?;
+                println!("wrote {} sync document to {}", target.kind, file.display());
+            }
+            Ok(())
+        }
         ContextCommands::Import { file } => {
             let raw = std::fs::read_to_string(&file)?;
             let incoming: broadsword_core::ContextManifest = serde_json::from_str(&raw)?;
@@ -386,6 +414,33 @@ fn cmd_context(path: &PathBuf, action: ContextCommands) -> Result<()> {
                 serde_yaml::to_string(&current)?,
             )?;
             println!("imported context from {}", file.display());
+            Ok(())
+        }
+    }
+}
+
+fn cmd_pr_report(path: &PathBuf, branch: &str, base: &str) -> Result<()> {
+    let catalog = open_catalog(path)?;
+    println!("{}", catalog.pr_report(branch, base)?);
+    Ok(())
+}
+
+fn cmd_notebook(path: &PathBuf) -> Result<()> {
+    let workspace = open_workspace(path)?;
+    let notebook = workspace.root().join("notebooks").join("overview.py");
+    match broadsword_core::run_tool(
+        "marimo",
+        &["edit", notebook.to_str().unwrap_or("notebooks/overview.py")],
+        workspace.root(),
+    ) {
+        Ok(text) => {
+            println!("{text}");
+            Ok(())
+        }
+        Err(err) => {
+            println!("marimo is not running ({err}).");
+            println!("notebook file: {}", notebook.display());
+            println!("install marimo, then run: broadsword notebook");
             Ok(())
         }
     }
