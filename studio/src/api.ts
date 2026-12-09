@@ -210,6 +210,118 @@ export async function fetchBranchDiff(branch: string): Promise<BranchDiffEntry[]
   );
 }
 
+export type RowDiff = {
+  namespace: string;
+  table: string;
+  added_count: number;
+  removed_count: number;
+  added: unknown[][];
+  removed: unknown[][];
+  truncated: boolean;
+};
+
+export type Governance = {
+  mcp: { http: string; stdio: string; protocol: string };
+  guards: {
+    agent_can_write_main: boolean;
+    agent_masks_pii: boolean;
+    pii_columns: string[];
+    timeout_secs: number;
+    max_bytes_scanned: number;
+  };
+  routing: {
+    small_query_max_bytes: number;
+    external_engine: string | null;
+    local_engine: string;
+  };
+  auth: {
+    mode: string;
+    issuer: string | null;
+    audience: string | null;
+    configured_tokens: number;
+  };
+  pipelines: { name: string; branch: string; steps: string[] }[];
+};
+
+export async function fetchGovernance(): Promise<Governance> {
+  return liveOrSample(
+    async () => readJson(await fetch("/api/v1/governance")),
+    () => sampleGovernance(),
+  );
+}
+
+export async function fetchDataDiff(branch: string, table: string): Promise<RowDiff> {
+  return liveOrSample(
+    async () =>
+      readJson(
+        await fetch(
+          `/api/v1/branches/${encodeURIComponent(branch)}/data-diff?table=${encodeURIComponent(table)}`,
+        ),
+      ),
+    () => sampleDataDiff(branch, table),
+  );
+}
+
+export async function runPipeline(name: string): Promise<string> {
+  return liveOrSample(
+    async () => {
+      const body = await readJson<unknown>(
+        await fetch(`/api/v1/pipelines/${encodeURIComponent(name)}/run`, { method: "POST" }),
+      );
+      const text = (body as { result?: { content?: { text?: string }[] } }).result?.content?.[0]
+        ?.text;
+      return text || JSON.stringify(body, null, 2);
+    },
+    () => `sample pipeline ${name} completed`,
+  );
+}
+
+function sampleGovernance(): Governance {
+  return {
+    mcp: { http: "/mcp", stdio: "broadsword mcp", protocol: "2024-11-05" },
+    guards: {
+      agent_can_write_main: false,
+      agent_masks_pii: true,
+      pii_columns: ["email"],
+      timeout_secs: 60,
+      max_bytes_scanned: 53687091200,
+    },
+    routing: {
+      small_query_max_bytes: 53687091200,
+      external_engine: null,
+      local_engine: "duckdb",
+    },
+    auth: { mode: "local", issuer: null, audience: null, configured_tokens: 0 },
+    pipelines: [{ name: "count_events", branch: "main", steps: ["count"] }],
+  };
+}
+
+function sampleDataDiff(branch: string, table: string): RowDiff {
+  const [namespace, name] = table.includes(".")
+    ? (table.split(".", 2) as [string, string])
+    : ["analytics", table];
+  if (branch !== "main" && name === "mrr") {
+    return {
+      namespace,
+      table: name,
+      added_count: 1,
+      removed_count: 0,
+      added: [[1, "42.0"]],
+      removed: [],
+      truncated: false,
+    };
+  }
+  return {
+    namespace,
+    table: name,
+    added_count: 0,
+    removed_count: 0,
+    added: [],
+    removed: [],
+    truncated: false,
+  };
+}
+
 export async function runSql(sql: string, branch?: string): Promise<SqlResponse> {
   const selected = branch || getStoredBranch() || "main";
   return liveOrSample(

@@ -14,6 +14,12 @@ pub struct ProjectManifest {
     pub compute: ComputeLimits,
     #[serde(default)]
     pub roles: Vec<RolePolicy>,
+    #[serde(default)]
+    pub routing: RoutingPolicy,
+    #[serde(default)]
+    pub auth: AuthPolicy,
+    #[serde(default)]
+    pub pipelines: Vec<Pipeline>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -96,6 +102,77 @@ fn default_query_timeout_secs() -> u64 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RoutingPolicy {
+    /// Queries at or under this size run on embedded DuckDB.
+    #[serde(default = "default_max_bytes_scanned")]
+    pub small_query_max_bytes: u64,
+    /// Name of an external engine (for example `trino`) for scans above the small-query limit.
+    #[serde(default)]
+    pub external_engine: Option<String>,
+}
+
+impl Default for RoutingPolicy {
+    fn default() -> Self {
+        Self {
+            small_query_max_bytes: default_max_bytes_scanned(),
+            external_engine: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AuthPolicy {
+    /// `local` trusts `X-Broadsword-Role`. `oidc` requires a configured bearer token.
+    #[serde(default = "default_auth_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub issuer: Option<String>,
+    #[serde(default)]
+    pub audience: Option<String>,
+    #[serde(default)]
+    pub tokens: Vec<AuthToken>,
+}
+
+fn default_auth_mode() -> String {
+    "local".into()
+}
+
+impl Default for AuthPolicy {
+    fn default() -> Self {
+        Self {
+            mode: default_auth_mode(),
+            issuer: None,
+            audience: None,
+            tokens: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AuthToken {
+    pub token: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Pipeline {
+    pub name: String,
+    #[serde(default = "default_pipeline_branch")]
+    pub branch: String,
+    pub steps: Vec<PipelineStep>,
+}
+
+fn default_pipeline_branch() -> String {
+    "main".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PipelineStep {
+    pub name: String,
+    pub sql: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RolePolicy {
     pub name: String,
     #[serde(default)]
@@ -116,5 +193,13 @@ impl ProjectManifest {
                 StorageBackend::R2 { .. } => "r2",
             })
             .collect()
+    }
+
+    pub fn role(&self, name: &str) -> Option<&RolePolicy> {
+        self.roles.iter().find(|role| role.name == name)
+    }
+
+    pub fn pipeline(&self, name: &str) -> Option<&Pipeline> {
+        self.pipelines.iter().find(|pipeline| pipeline.name == name)
     }
 }

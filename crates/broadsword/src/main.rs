@@ -46,6 +46,59 @@ enum Commands {
         #[arg(long, default_value = "main")]
         base: String,
     },
+    /// Serve governed MCP tools on stdin/stdout
+    Mcp {
+        /// Role from project.yaml. Defaults to the agent guardrails.
+        #[arg(long, default_value = "agent")]
+        role: String,
+    },
+    /// Run or list SQL pipelines from project.yaml
+    Pipeline {
+        #[command(subcommand)]
+        action: PipelineCommands,
+    },
+    /// Load a CSV or text file into a branch-local table
+    Ingest {
+        file: PathBuf,
+        #[arg(long)]
+        table: String,
+        #[arg(long, default_value = "main")]
+        branch: String,
+    },
+    /// Export or import context.yaml as JSON
+    Context {
+        #[command(subcommand)]
+        action: ContextCommands,
+    },
+    /// Drop unreferenced snapshots and compact a table to one file
+    Maintain {
+        #[command(subcommand)]
+        action: MaintainCommands,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum PipelineCommands {
+    List,
+    Run { name: String },
+    /// Markdown report of pipeline steps
+    Report,
+}
+
+#[derive(Subcommand, Debug)]
+enum ContextCommands {
+    Export,
+    Import { file: PathBuf },
+}
+
+#[derive(Subcommand, Debug)]
+enum MaintainCommands {
+    Expire,
+    Compact {
+        table: String,
+        #[arg(long, default_value = "main")]
+        branch: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -196,7 +249,196 @@ async fn run() -> Result<()> {
             }
             Ok(())
         }
+        Commands::Mcp { role } => cmd_mcp(&path, &role),
+        Commands::Pipeline { action } => cmd_pipeline(&path, action),
+        Commands::Ingest { file, table, branch } => cmd_ingest(&path, &file, &table, &branch),
+        Commands::Context { action } => cmd_context(&path, action),
+        Commands::Maintain { action } => cmd_maintain(&path, action),
     }
+}
+
+fn cmd_mcp(path: &PathBuf, role: &str) -> Result<()> {
+    use std::io::{BufRead, Write};
+    let workspace = open_workspace(path)?;
+    let catalog = open_catalog(path)?;
+    let (project, context, context_yaml) = manifests(&workspace)?;
+    let session = broadsword_server::session_for_role(&project, &context, role)
+        .map_err(|err| anyhow::anyhow!(err))?;
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let request: serde_json::Value = serde_json::from_str(&line)?;
+        let response = broadsword_server::handle_mcp(
+            &broadsword_server::McpContext {
+                catalog: &catalog,
+                context_yaml: &context_yaml,
+                context: &context,
+                project: &project,
+                session: &session,
+            },
+            &request,
+        );
+        writeln!(stdout, "{response}")?;
+        stdout.flush()?;
+    }
+    Ok(())
+}
+
+fn cmd_pipeline(path: &PathBuf, action: PipelineCommands) -> Result<()> {
+    let workspace = open_workspace(path)?;
+    let catalog = open_catalog(path)?;
+    let (project, context, context_yaml) = manifests(&workspace)?;
+    match action {
+        PipelineCommands::List => {
+            for pipeline in &project.pipelines {
+                println!(
+                    "{} (branch {}, {} steps)",
+                    pipeline.name,
+                    pipeline.branch,
+                    pipeline.steps.len()
+                );
+            }
+            Ok(())
+        }
+        PipelineCommands::Report => {
+            println!("# Data pipeline report");
+            println!();
+            for pipeline in &project.pipelines {
+                println!("## {}", pipeline.name);
+                println!("branch: `{}`", pipeline.branch);
+                for step in &pipeline.steps {
+                    println!("- `{}`: {}", step.name, step.sql.replace('\n', " "));
+                }
+                println!();
+            }
+            Ok(())
+        }
+        PipelineCommands::Run { name } => {
+            let session = broadsword_server::session_for_role(&project, &context, "engineer")
+                .map_err(|err| anyhow::anyhow!(err))?;
+            let response = broadsword_server::handle_mcp(
+                &broadsword_server::McpContext {
+                    catalog: &catalog,
+                    context_yaml: &context_yaml,
+                    context: &context,
+                    project: &project,
+                    session: &session,
+                },
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": { "name": "run_pipeline", "arguments": { "name": name } }
+                }),
+            );
+            if let Some(message) = response.pointer("/error/message").and_then(|v| v.as_str()) {
+                anyhow::bail!("{message}");
+            }
+            println!(
+                "{}",
+                response
+                    .pointer("/result/content/0/text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+            );
+            Ok(())
+        }
+    }
+}
+
+fn cmd_ingest(path: &PathBuf, file: &PathBuf, table: &str, branch: &str) -> Result<()> {
+    let catalog = open_catalog(path)?;
+    let ident = parse_ident(table)?;
+    let response = catalog.ingest_file(branch, &ident, file)?;
+    println!(
+        "ingested {} into {} on {branch}",
+        file.display(),
+        ident.fqn()
+    );
+    if let Some(tables) = &response.committed_tables {
+        for table in tables {
+            println!("  committed {table}");
+        }
+    }
+    Ok(())
+}
+
+fn cmd_context(path: &PathBuf, action: ContextCommands) -> Result<()> {
+    let workspace = open_workspace(path)?;
+    match action {
+        ContextCommands::Export => {
+            let (_, context, _) = manifests(&workspace)?;
+            println!("{}", serde_json::to_string_pretty(&context)?);
+            Ok(())
+        }
+        ContextCommands::Import { file } => {
+            let raw = std::fs::read_to_string(&file)?;
+            let incoming: broadsword_core::ContextManifest = serde_json::from_str(&raw)?;
+            let mut current: broadsword_core::ContextManifest =
+                serde_yaml::from_str(&workspace.read_context_yaml()?)?;
+            current.merge_from(&incoming);
+            std::fs::write(
+                workspace.context_path(),
+                serde_yaml::to_string(&current)?,
+            )?;
+            println!("imported context from {}", file.display());
+            Ok(())
+        }
+    }
+}
+
+fn cmd_maintain(path: &PathBuf, action: MaintainCommands) -> Result<()> {
+    let catalog = open_catalog(path)?;
+    match action {
+        MaintainCommands::Expire => {
+            let report = catalog.expire_snapshots()?;
+            println!(
+                "removed {} snapshots and {} files",
+                report.snapshots_removed, report.files_removed
+            );
+            Ok(())
+        }
+        MaintainCommands::Compact { table, branch } => {
+            let ident = parse_ident(&table)?;
+            let files = catalog.compact_table(&ident, &branch)?;
+            println!("compacted {} on {branch} to {files} file(s)", ident.fqn());
+            Ok(())
+        }
+    }
+}
+
+fn manifests(
+    workspace: &broadsword_core::Workspace,
+) -> Result<(
+    broadsword_core::ProjectManifest,
+    broadsword_core::ContextManifest,
+    String,
+)> {
+    let report = broadsword_core::validate_workspace(workspace);
+    if !report.ok {
+        anyhow::bail!("workspace validation failed");
+    }
+    let context_yaml = workspace.read_context_yaml()?;
+    Ok((
+        report
+            .project
+            .ok_or_else(|| anyhow::anyhow!("project.yaml missing"))?,
+        report
+            .context
+            .ok_or_else(|| anyhow::anyhow!("context.yaml missing"))?,
+        context_yaml,
+    ))
+}
+
+fn parse_ident(raw: &str) -> Result<broadsword_catalog::TableIdent> {
+    let (namespace, name) = raw
+        .split_once('.')
+        .ok_or_else(|| anyhow::anyhow!("expected namespace.table, got '{raw}'"))?;
+    Ok(broadsword_catalog::TableIdent::new(namespace, name))
 }
 
 fn seed_demo(catalog: &Catalog) -> Result<()> {
@@ -215,6 +457,10 @@ fn seed_demo(catalog: &Catalog) -> Result<()> {
                     data_type: "VARCHAR".into(),
                 },
             ],
+            Some("main"),
+        )?;
+        catalog.execute_sql(
+            "INSERT INTO analytics.example_events VALUES (1, 'ada@example.com'), (2, 'grace@example.com')",
             Some("main"),
         )?;
     }

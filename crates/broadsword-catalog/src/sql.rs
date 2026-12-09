@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::path::PathBuf;
 
 use duckdb::Connection as DuckConnection;
@@ -24,6 +25,20 @@ pub struct SqlResponse {
     pub row_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub committed_tables: Option<Vec<String>>,
+}
+
+thread_local! {
+    static STATEMENT_TIMEOUT_MS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+pub(crate) fn with_statement_timeout<T>(timeout_ms: Option<u64>, f: impl FnOnce() -> T) -> T {
+    STATEMENT_TIMEOUT_MS.with(|slot| {
+        let previous = slot.get();
+        slot.set(timeout_ms);
+        let value = f();
+        slot.set(previous);
+        value
+    })
 }
 
 impl Catalog {
@@ -57,6 +72,9 @@ impl Catalog {
 
     fn open_duckdb_with_branch(&self, branch: &str) -> Result<DuckConnection> {
         let duck = DuckConnection::open_in_memory()?;
+        if let Some(ms) = STATEMENT_TIMEOUT_MS.with(|slot| slot.get()) {
+            let _ = duck.execute(&format!("SET statement_timeout='{ms}ms'"), []);
+        }
         let tree = self.tree(branch)?;
         for ns in &tree.namespaces {
             duck.execute(
@@ -251,6 +269,7 @@ fn duck_value_to_json(row: &duckdb::Row<'_>, idx: usize) -> duckdb::Result<Value
         ValueRef::Float(v) => Value::from(v as f64),
         ValueRef::Double(v) => Value::from(v),
         ValueRef::Text(v) => Value::String(String::from_utf8_lossy(v).to_string()),
+        ValueRef::Decimal(value) => Value::String(value.to_string()),
         other => Value::String(format!("{other:?}")),
     })
 }

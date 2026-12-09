@@ -12,11 +12,15 @@ use broadsword_catalog::{
     BranchInfo, Catalog, CatalogError, CatalogTree, ColumnSchema, SqlRequest, SqlResponse,
     TableIdent, TableInfo,
 };
-use broadsword_core::{validate_workspace, Workspace};
+use broadsword_core::{validate_workspace, ContextManifest, ProjectManifest, Workspace};
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing::info;
+
+mod mcp;
+
+pub use mcp::{authorize, governance_public, handle_mcp, session_for_role, McpContext};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -114,6 +118,13 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
         .route("/api/v1/branches/{name}/merge", post(merge_branch))
         .route("/api/v1/catalog/tree", get(catalog_tree))
         .route("/api/v1/sql", post(run_sql))
+        .route("/mcp", post(mcp_http))
+        .route("/api/v1/governance", get(governance_handler))
+        .route("/api/v1/branches/{name}/data-diff", get(data_diff_handler))
+        .route("/api/v1/pipelines/{name}/run", post(run_pipeline_handler))
+        .route("/api/v1/ingest", post(ingest_handler))
+        .route("/api/v1/maintenance/expire", post(expire_handler))
+        .route("/api/v1/maintenance/compact", post(compact_handler))
         .route("/catalog/v1/config", get(iceberg_config))
         .route(
             "/catalog/v1/namespaces",
@@ -173,6 +184,10 @@ fn seed_demo_if_empty(catalog: &Catalog) -> anyhow::Result<()> {
             ],
             Some("main"),
         )?;
+        let _ = catalog.execute_sql(
+            "INSERT INTO analytics.example_events VALUES (1, 'ada@example.com'), (2, 'grace@example.com')",
+            Some("main"),
+        );
     }
     Ok(())
 }
@@ -336,9 +351,13 @@ async fn run_sql(
     Json(body): Json<SqlRequest>,
 ) -> Result<Json<SqlResponse>, Response> {
     let branch = branch_from(&headers, None, body.branch.as_deref());
+    let (project, context, _) = load_manifests(&state.workspace)?;
+    let role = role_from(&headers, "engineer");
+    let role = mcp::authorize(&project, bearer_token(&headers), &role).map_err(bad_request)?;
+    let session = mcp::session_for_role(&project, &context, &role).map_err(bad_request)?;
     let catalog = state.catalog.clone();
     let sql = body.sql.clone();
-    tokio::task::spawn_blocking(move || catalog.execute_sql(&sql, Some(&branch)))
+    tokio::task::spawn_blocking(move || catalog.execute_governed(&sql, Some(&branch), &session))
         .await
         .map_err(|e| {
             (
@@ -351,6 +370,184 @@ async fn run_sql(
         })?
         .map(Json)
         .map_err(map_err)
+}
+
+async fn mcp_http(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, Response> {
+    let (project, context, context_yaml) = load_manifests(&state.workspace)?;
+    let requested = role_from(&headers, "agent");
+    let role = mcp::authorize(&project, bearer_token(&headers), &requested).map_err(bad_request)?;
+    let session = mcp::session_for_role(&project, &context, &role).map_err(bad_request)?;
+    let response = mcp::handle_mcp(
+        &mcp::McpContext {
+            catalog: &state.catalog,
+            context_yaml: &context_yaml,
+            context: &context,
+            project: &project,
+            session: &session,
+        },
+        &body,
+    );
+    Ok(Json(response))
+}
+
+async fn governance_handler(State(state): State<AppState>) -> Result<Json<serde_json::Value>, Response> {
+    let (project, context, _) = load_manifests(&state.workspace)?;
+    Ok(Json(mcp::governance_public(&project, &context)))
+}
+
+#[derive(Deserialize)]
+struct DataDiffQuery {
+    table: String,
+    #[serde(default = "default_from_branch")]
+    base: String,
+}
+
+async fn data_diff_handler(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+    Query(query): Query<DataDiffQuery>,
+) -> Result<Json<broadsword_catalog::RowDiff>, Response> {
+    let ident = parse_table_ident(&query.table).map_err(bad_request)?;
+    state
+        .catalog
+        .data_diff(&name, &query.base, &ident)
+        .map(Json)
+        .map_err(map_err)
+}
+
+async fn run_pipeline_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(name): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, Response> {
+    let (project, context, context_yaml) = load_manifests(&state.workspace)?;
+    let role = role_from(&headers, "engineer");
+    let role = mcp::authorize(&project, bearer_token(&headers), &role).map_err(bad_request)?;
+    let session = mcp::session_for_role(&project, &context, &role).map_err(bad_request)?;
+    let response = mcp::handle_mcp(
+        &mcp::McpContext {
+            catalog: &state.catalog,
+            context_yaml: &context_yaml,
+            context: &context,
+            project: &project,
+            session: &session,
+        },
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "run_pipeline", "arguments": { "name": name } }
+        }),
+    );
+    if let Some(message) = response.pointer("/error/message").and_then(|v| v.as_str()) {
+        return Err(bad_request(message));
+    }
+    Ok(Json(response))
+}
+
+#[derive(Deserialize)]
+struct IngestRequest {
+    path: String,
+    table: String,
+    #[serde(default = "default_from_branch")]
+    branch: String,
+}
+
+async fn ingest_handler(
+    State(state): State<AppState>,
+    Json(body): Json<IngestRequest>,
+) -> Result<Json<SqlResponse>, Response> {
+    let ident = parse_table_ident(&body.table).map_err(bad_request)?;
+    let requested = std::fs::canonicalize(&body.path).map_err(|err| bad_request(err.to_string()))?;
+    let root = state
+        .workspace
+        .root()
+        .canonicalize()
+        .map_err(|err| bad_request(err.to_string()))?;
+    if !requested.starts_with(&root) {
+        return Err(bad_request("ingest path must stay inside the workspace"));
+    }
+    state
+        .catalog
+        .ingest_file(&body.branch, &ident, &requested)
+        .map(Json)
+        .map_err(map_err)
+}
+
+async fn expire_handler(State(state): State<AppState>) -> Result<Json<broadsword_catalog::ExpireReport>, Response> {
+    state.catalog.expire_snapshots().map(Json).map_err(map_err)
+}
+
+#[derive(Deserialize)]
+struct CompactRequest {
+    table: String,
+    #[serde(default = "default_from_branch")]
+    branch: String,
+}
+
+async fn compact_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CompactRequest>,
+) -> Result<Json<serde_json::Value>, Response> {
+    let ident = parse_table_ident(&body.table).map_err(bad_request)?;
+    let files = state
+        .catalog
+        .compact_table(&ident, &body.branch)
+        .map_err(map_err)?;
+    Ok(Json(serde_json::json!({ "files": files })))
+}
+
+fn load_manifests(
+    workspace: &Workspace,
+) -> Result<(ProjectManifest, ContextManifest, String), Response> {
+    let report = validate_workspace(workspace);
+    if !report.ok {
+        return Err(bad_request("workspace validation failed"));
+    }
+    let context_yaml = workspace
+        .read_context_yaml()
+        .map_err(|err| bad_request(err.to_string()))?;
+    Ok((
+        report.project.ok_or_else(|| bad_request("project.yaml missing"))?,
+        report.context.ok_or_else(|| bad_request("context.yaml missing"))?,
+        context_yaml,
+    ))
+}
+
+fn role_from(headers: &HeaderMap, default_role: &str) -> String {
+    headers
+        .get("x-broadsword-role")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or(default_role)
+        .to_string()
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+}
+
+fn parse_table_ident(raw: &str) -> std::result::Result<TableIdent, String> {
+    let (namespace, name) = raw
+        .split_once('.')
+        .ok_or_else(|| format!("expected namespace.table, got '{raw}'"))?;
+    Ok(TableIdent::new(namespace, name))
+}
+
+fn bad_request(message: impl Into<String>) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorBody {
+            error: message.into(),
+        }),
+    )
+        .into_response()
 }
 
 async fn iceberg_config() -> Json<serde_json::Value> {

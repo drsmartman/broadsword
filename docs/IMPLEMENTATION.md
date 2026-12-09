@@ -54,7 +54,7 @@ Apache-2.0 open-source **Git-native data & AI studio**: a control plane and Stud
 - OpenSpec change: `02-iceberg-catalog-and-branching`
 - Verification: `docs/VERIFICATION-M1.md`
 
-### Milestone 2 — Governed MCP + agent guardrails
+### Milestone 2 — Governed MCP + agent guardrails (done)
 
 **Outcome:** Agents connect via `/mcp`, read `context.yaml`, work on feature branches, cannot write `main`.
 
@@ -62,21 +62,21 @@ Apache-2.0 open-source **Git-native data & AI studio**: a control plane and Stud
 - Deterministic guards: no agent writes to `main`, PII masking, scan/timeout limits
 - Studio: MCP connection status + guardrail indicators
 
-### Milestone 3 — SQL workbench + visual Data Diff
+### Milestone 3 — SQL workbench + visual Data Diff (done)
 
-**Outcome:** Monaco SQL workbench + branch Data Diff (schema + row deltas) in Studio.
+**Outcome:** SQL workbench with schema shortcuts, plus snapshot diff and row added/removed deltas in Studio.
 
-### Milestone 4 — Pipelines & Data CI (Phase 2)
+### Milestone 4 — Pipelines & Data CI (done locally)
 
-dlt/dbt runners, Data PR bot, lakehouse autopilot (compaction / snapshot expiry).
+SQL pipelines in `project.yaml` (`broadsword pipeline run` and a markdown report), plus snapshot expiry and table compaction. External dlt/dbt processes are not bundled.
 
-### Milestone 5 — Scale & enterprise governance (Phase 3)
+### Milestone 5 — Scale & enterprise governance (done locally)
 
-Query routing to Trino/ClickHouse/Spark, OPA/Cedar policy, OIDC multi-project.
+Scans above `routing.small_query_max_bytes` stay on DuckDB until an `external_engine` name is set, and then refuse to run until that engine is connected. `auth.mode: oidc` requires a configured bearer token mapped to a role. A live IdP is not called from this node.
 
-### Milestone 6 — Unstructured + ecosystem bridges (Phase 4)
+### Milestone 6 — Unstructured + ecosystem bridges (done locally)
 
-Document refinery to Iceberg; bidirectional context sync with external catalogs.
+`broadsword ingest` loads a CSV or text file into a branch table. `broadsword context export` and `import` merge `context.yaml` with a JSON document. Remote catalog vendors are not synced from this node.
 
 ## Non-negotiables
 
