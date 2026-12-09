@@ -2,7 +2,9 @@ import {
   sampleBranches,
   sampleCatalogTree,
   sampleCreateBranch,
+  sampleContextDiff,
   sampleDiff,
+  samplePrReport,
   sampleSql,
   sampleSwitchBranch,
   sampleValidation,
@@ -313,6 +315,41 @@ export async function mergeBranch(name: string, into = "main"): Promise<string[]
     () => {
       throw new Error("Merge runs on a live workspace. Agents cannot merge.");
     },
+  );
+}
+
+export type ContextChange = {
+  kind: string;
+  subject: string;
+  name: string;
+  detail: string;
+};
+
+export type ContextDiff = {
+  branch: string;
+  recorded: boolean;
+  changes: ContextChange[];
+};
+
+export async function fetchContextDiff(branch: string): Promise<ContextDiff> {
+  return liveOrSample(
+    async () =>
+      readJson(
+        await fetch(`/api/v1/branches/${encodeURIComponent(branch)}/context-diff`),
+      ),
+    () => sampleContextDiff(branch),
+  );
+}
+
+export async function fetchPrReport(branch: string): Promise<string> {
+  return liveOrSample(
+    async () => {
+      const body = await readJson<{ markdown: string }>(
+        await fetch(`/api/v1/branches/${encodeURIComponent(branch)}/pr-report`),
+      );
+      return body.markdown;
+    },
+    () => samplePrReport(branch),
   );
 }
 

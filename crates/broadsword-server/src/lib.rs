@@ -13,7 +13,8 @@ use broadsword_catalog::{
     TableIdent, TableInfo,
 };
 use broadsword_core::{
-    append_branch_name, check_branch_name, read_branch_names, remove_branch_name, validate_workspace,
+    append_branch_name, check_branch_name, context_changes, forget_context_base, load_context_base,
+    read_branch_names, remember_context_base, remove_branch_name, validate_workspace, ContextChange,
     ContextManifest, ProjectManifest, Workspace,
 };
 use serde::{Deserialize, Serialize};
@@ -119,6 +120,8 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
             axum::routing::delete(delete_branch),
         )
         .route("/api/v1/branches/{name}/diff", get(diff_branch))
+        .route("/api/v1/branches/{name}/context-diff", get(context_diff_handler))
+        .route("/api/v1/branches/{name}/pr-report", get(pr_report_handler))
         .route("/api/v1/branches/{name}/merge", post(merge_branch))
         .route("/api/v1/catalog/tree", get(catalog_tree))
         .route("/api/v1/sql", post(run_sql))
@@ -428,6 +431,8 @@ async fn create_branch(
         .map_err(map_err)?;
     append_branch_name(state.workspace.root(), &body.name)
         .map_err(|err| bad_request(err.to_string()))?;
+    remember_context_base(state.workspace.root(), &body.name)
+        .map_err(|err| bad_request(err.to_string()))?;
     Ok(Json(info))
 }
 
@@ -437,7 +442,63 @@ async fn delete_branch(
 ) -> Result<StatusCode, Response> {
     state.catalog.delete_branch(&name).map_err(map_err)?;
     remove_branch_name(state.workspace.root(), &name).map_err(|err| bad_request(err.to_string()))?;
+    forget_context_base(state.workspace.root(), &name).map_err(|err| bad_request(err.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct ContextDiffBody {
+    branch: String,
+    recorded: bool,
+    changes: Vec<ContextChange>,
+}
+
+async fn context_diff_handler(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+) -> Result<Json<ContextDiffBody>, Response> {
+    let Some(base_yaml) = load_context_base(state.workspace.root(), &name)
+        .map_err(|err| bad_request(err.to_string()))?
+    else {
+        return Ok(Json(ContextDiffBody {
+            branch: name,
+            recorded: false,
+            changes: Vec::new(),
+        }));
+    };
+    let head = state
+        .workspace
+        .read_context_yaml()
+        .map_err(|err| bad_request(err.to_string()))?;
+    let changes = context_changes(&base_yaml, &head).map_err(|err| bad_request(err.to_string()))?;
+    Ok(Json(ContextDiffBody {
+        branch: name,
+        recorded: true,
+        changes,
+    }))
+}
+
+#[derive(Serialize)]
+struct PrReportBody {
+    markdown: String,
+}
+
+#[derive(Deserialize)]
+struct ReportQuery {
+    #[serde(default = "default_from_branch")]
+    base: String,
+}
+
+async fn pr_report_handler(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+    Query(query): Query<ReportQuery>,
+) -> Result<Json<PrReportBody>, Response> {
+    let markdown = state
+        .catalog
+        .pr_report(&name, &query.base)
+        .map_err(map_err)?;
+    Ok(Json(PrReportBody { markdown }))
 }
 
 async fn diff_branch(
