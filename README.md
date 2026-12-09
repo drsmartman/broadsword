@@ -12,11 +12,11 @@ Product docs:
 
 ## Status
 
-**MVP complete (Milestones 0–1):** workspace schemas, CLI, Studio shell, embedded catalog, zero-copy branches, DuckDB SQL, Explorer + branch switcher.
+**Milestones 0–6 are implemented for a single node.** Milestones 0–1 are the workspace, catalog, branches, and Studio shell. Later milestones add governed MCP, a SQL workbench and row diff, SQL pipelines, local routing and role tokens, and file ingest plus context import/export. A live Trino cluster, remote OIDC issuer, and dlt/dbt binaries are not bundled.
 
 ## Prerequisites
 
-- Rust (rustup) 1.80+
+- Rust (rustup) 1.85+
 - Node.js 20+ and pnpm
 - Optional: Docker for local MinIO
 
@@ -34,7 +34,20 @@ cargo run -p broadsword -- validate
 cargo run -p broadsword -- up --studio-dir ../studio/dist
 ```
 
-Open **http://localhost:8080** for Studio (Overview · Explorer · Config · Validation). Use the header branch switcher to change catalog branches.
+Open **http://localhost:8080** for Studio (Overview, Explorer, SQL, Diff, Pipelines, Governance, Config, Validation). Use the header branch switcher to change catalog branches.
+
+`init` seeds `analytics.example_events` with two rows. The `agent` role cannot write `main`, and it masks columns tagged `pii: true`.
+
+```bash
+# Governed MCP on stdio (or POST JSON-RPC to http://127.0.0.1:8080/mcp)
+broadsword mcp
+
+# SQL pipeline from project.yaml, context sync, and maintenance
+broadsword pipeline list
+broadsword pipeline run count_events
+broadsword context export
+broadsword maintain expire
+```
 
 ### Branches & SQL
 

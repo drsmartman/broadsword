@@ -62,6 +62,19 @@ roles:
   - name: engineer
     can_write_main: true
     mask_pii: false
+
+routing:
+  small_query_max_bytes: 53687091200
+
+auth:
+  mode: local
+
+pipelines:
+  - name: count_events
+    branch: main
+    steps:
+      - name: count
+        sql: SELECT count(*) AS event_count FROM analytics.example_events
 "#
     )
 }

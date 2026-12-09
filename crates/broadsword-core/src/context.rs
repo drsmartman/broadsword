@@ -67,3 +67,43 @@ pub struct VerifiedQuery {
     #[serde(default)]
     pub description: String,
 }
+
+impl ContextManifest {
+    pub fn pii_columns(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for table in &self.tables {
+            for column in &table.columns {
+                if column.pii {
+                    names.push(column.name.clone());
+                }
+            }
+        }
+        names
+    }
+
+    /// Merge incoming context by table name. Incoming tables replace same-named ones.
+    pub fn merge_from(&mut self, incoming: &ContextManifest) {
+        for domain in &incoming.domains {
+            if !self.domains.iter().any(|d| d.name == domain.name) {
+                self.domains.push(domain.clone());
+            }
+        }
+        for table in &incoming.tables {
+            if let Some(existing) = self.tables.iter_mut().find(|t| t.name == table.name) {
+                *existing = table.clone();
+            } else {
+                self.tables.push(table.clone());
+            }
+        }
+        for metric in &incoming.metrics {
+            if !self.metrics.iter().any(|m| m.name == metric.name) {
+                self.metrics.push(metric.clone());
+            }
+        }
+        for query in &incoming.verified_queries {
+            if !self.verified_queries.iter().any(|q| q.name == query.name) {
+                self.verified_queries.push(query.clone());
+            }
+        }
+    }
+}

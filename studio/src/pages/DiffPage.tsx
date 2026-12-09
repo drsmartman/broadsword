@@ -1,15 +1,23 @@
 import { useEffect, useState } from "react";
-import { fetchBranchDiff, type BranchDiffEntry } from "../api";
+import { fetchBranchDiff, fetchDataDiff, type BranchDiffEntry, type RowDiff } from "../api";
 
 export default function DiffPage({ branch }: { branch: string }) {
   const [rows, setRows] = useState<BranchDiffEntry[] | null>(null);
+  const [rowDiff, setRowDiff] = useState<RowDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setRows(null);
+    setRowDiff(null);
     setError(null);
     fetchBranchDiff(branch)
-      .then(setRows)
+      .then(async (entries) => {
+        setRows(entries);
+        const changed = entries.find((entry) => entry.status !== "unchanged");
+        if (!changed || branch === "main") return;
+        const diff = await fetchDataDiff(branch, `${changed.namespace}.${changed.table}`);
+        setRowDiff(diff);
+      })
       .catch((err: Error) => setError(err.message));
   }, [branch]);
 
@@ -69,6 +77,33 @@ export default function DiffPage({ branch }: { branch: string }) {
           </table>
         </div>
       ) : null}
+      {rowDiff ? (
+        <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <h2 className="text-sm font-medium text-slate-200">
+            Row delta {rowDiff.namespace}.{rowDiff.table}
+          </h2>
+          <p className="text-sm text-slate-400">
+            +{rowDiff.added_count} added, −{rowDiff.removed_count} removed
+            {rowDiff.truncated ? " (preview truncated)" : ""}
+          </p>
+          <RowList title="Added" rows={rowDiff.added} />
+          <RowList title="Removed" rows={rowDiff.removed} />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function RowList({ title, rows }: { title: string; rows: unknown[][] }) {
+  if (rows.length === 0) return null;
+  return (
+    <div>
+      <div className="mb-1 text-xs uppercase tracking-wide text-slate-500">{title}</div>
+      <ul className="space-y-1 font-mono text-xs text-slate-200">
+        {rows.map((row, index) => (
+          <li key={index}>{JSON.stringify(row)}</li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { runSql, type SqlResponse } from "../api";
+import { useEffect, useState } from "react";
+import { fetchCatalogTree, runSql, type CatalogTree, type SqlResponse } from "../api";
 
 const STARTER = "SELECT * FROM analytics.example_events";
 
@@ -8,6 +8,13 @@ export default function SqlPage({ branch }: { branch: string }) {
   const [result, setResult] = useState<SqlResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [tree, setTree] = useState<CatalogTree | null>(null);
+
+  useEffect(() => {
+    fetchCatalogTree(branch)
+      .then(setTree)
+      .catch(() => setTree(null));
+  }, [branch]);
 
   async function onRun() {
     setRunning(true);
@@ -25,11 +32,29 @@ export default function SqlPage({ branch }: { branch: string }) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-white">SQL</h1>
+        <h1 className="text-2xl font-semibold text-white">SQL workbench</h1>
         <p className="text-sm text-slate-400">
           Runs on branch <code className="text-sky-300">{branch}</code>
         </p>
       </div>
+      {tree ? (
+        <div className="flex flex-wrap gap-2 text-xs text-slate-300">
+          {tree.namespaces.flatMap((namespace) =>
+            namespace.tables.map((table) => (
+              <button
+                key={`${namespace.name}.${table.name}`}
+                type="button"
+                className="rounded-full border border-slate-700 px-2 py-1"
+                onClick={() =>
+                  setSql(`SELECT * FROM ${namespace.name}.${table.name}`)
+                }
+              >
+                {namespace.name}.{table.name}
+              </button>
+            )),
+          )}
+        </div>
+      ) : null}
       <textarea
         className="h-36 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-sm text-slate-100"
         value={sql}
