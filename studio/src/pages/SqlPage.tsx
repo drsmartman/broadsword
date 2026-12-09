@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Editor from "@monaco-editor/react";
 import { fetchCatalogTree, runSql, type CatalogTree, type SqlResponse } from "../api";
 
 const STARTER = "SELECT * FROM analytics.example_events";
@@ -55,13 +56,16 @@ export default function SqlPage({ branch }: { branch: string }) {
           )}
         </div>
       ) : null}
-      <textarea
-        className="h-36 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-sm text-slate-100"
-        value={sql}
-        spellCheck={false}
-        onChange={(e) => setSql(e.target.value)}
-        aria-label="SQL"
-      />
+      <div className="overflow-hidden rounded-xl border border-slate-700">
+        <Editor
+          height="180px"
+          defaultLanguage="sql"
+          theme="vs-dark"
+          value={sql}
+          onChange={(value) => setSql(value ?? "")}
+          options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false }}
+        />
+      </div>
       <button
         type="button"
         className="rounded-md bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 disabled:opacity-60"

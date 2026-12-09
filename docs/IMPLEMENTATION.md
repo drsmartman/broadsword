@@ -76,7 +76,7 @@ Scans above `routing.small_query_max_bytes` stay on DuckDB until an `external_en
 
 ### Milestone 6 — Unstructured + ecosystem bridges (done locally)
 
-`broadsword ingest` loads a CSV or text file into a branch table. `broadsword context export` and `import` merge `context.yaml` with a JSON document. Remote catalog vendors are not synced from this node.
+`broadsword ingest` loads a CSV, text, or PDF text layer into a branch table with a source path. `broadsword context export`, `import`, and `sync` write OpenMetadata, DataHub, and Unity documents. `broadsword pr-report` prints a data-PR comment. `dbt` and `dlt` pipeline runners shell out when those tools are installed. Autopilot expires snapshots on an interval. Queries over the local limit POST to `routing.external_engine_url`. `auth.hmac_secret_env` verifies HS256 role claims. Studio has a Monaco SQL editor, a streamed row endpoint, and a Marimo notebook page.
 
 ## Non-negotiables
 

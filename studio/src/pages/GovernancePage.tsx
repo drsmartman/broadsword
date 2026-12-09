@@ -38,6 +38,16 @@ export default function GovernancePage() {
         <Card title="Local engine" value={info.routing.local_engine} />
         <Card title="External engine" value={info.routing.external_engine || "not configured"} />
         <Card title="Auth" value={info.auth.mode} />
+        <Card
+          title="Autopilot"
+          value={
+            info.autopilot?.enabled
+              ? `every ${info.autopilot.interval_secs}s`
+              : "off"
+          }
+        />
+        <Card title="Policies" value={String(info.policies ?? 0)} />
+        <Card title="Catalog sync" value={(info.catalog_sync ?? []).join(", ") || "none"} />
       </div>
     </div>
   );

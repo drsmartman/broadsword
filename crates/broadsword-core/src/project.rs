@@ -20,6 +20,12 @@ pub struct ProjectManifest {
     pub auth: AuthPolicy,
     #[serde(default)]
     pub pipelines: Vec<Pipeline>,
+    #[serde(default)]
+    pub autopilot: Autopilot,
+    #[serde(default)]
+    pub policies: Vec<TablePolicy>,
+    #[serde(default)]
+    pub catalog_sync: Vec<CatalogSync>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -109,6 +115,9 @@ pub struct RoutingPolicy {
     /// Name of an external engine (for example `trino`) for scans above the small-query limit.
     #[serde(default)]
     pub external_engine: Option<String>,
+    /// HTTP endpoint that accepts `{"sql","branch"}` and returns columns and rows.
+    #[serde(default)]
+    pub external_engine_url: Option<String>,
 }
 
 impl Default for RoutingPolicy {
@@ -116,6 +125,7 @@ impl Default for RoutingPolicy {
         Self {
             small_query_max_bytes: default_max_bytes_scanned(),
             external_engine: None,
+            external_engine_url: None,
         }
     }
 }
@@ -131,6 +141,9 @@ pub struct AuthPolicy {
     pub audience: Option<String>,
     #[serde(default)]
     pub tokens: Vec<AuthToken>,
+    /// Env var holding the HS256 secret used to verify OIDC access tokens.
+    #[serde(default)]
+    pub hmac_secret_env: Option<String>,
 }
 
 fn default_auth_mode() -> String {
@@ -144,6 +157,7 @@ impl Default for AuthPolicy {
             issuer: None,
             audience: None,
             tokens: Vec::new(),
+            hmac_secret_env: None,
         }
     }
 }
@@ -159,7 +173,17 @@ pub struct Pipeline {
     pub name: String,
     #[serde(default = "default_pipeline_branch")]
     pub branch: String,
+    /// `sql`, `dbt`, or `dlt`.
+    #[serde(default = "default_sql_runner")]
+    pub runner: String,
+    #[serde(default)]
+    pub project_dir: Option<String>,
+    #[serde(default)]
     pub steps: Vec<PipelineStep>,
+}
+
+fn default_sql_runner() -> String {
+    "sql".into()
 }
 
 fn default_pipeline_branch() -> String {
@@ -169,7 +193,47 @@ fn default_pipeline_branch() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PipelineStep {
     pub name: String,
+    #[serde(default)]
     pub sql: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Autopilot {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_autopilot_interval")]
+    pub interval_secs: u64,
+}
+
+fn default_autopilot_interval() -> u64 {
+    300
+}
+
+impl Default for Autopilot {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_secs: default_autopilot_interval(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TablePolicy {
+    pub role: String,
+    pub table: String,
+    pub row_filter: String,
+    #[serde(default)]
+    pub mask_columns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CatalogSync {
+    pub kind: String,
+    #[serde(default)]
+    pub url_env: Option<String>,
+    #[serde(default)]
+    pub token_env: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

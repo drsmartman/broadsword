@@ -19,6 +19,11 @@ pub fn init_workspace(root: &Path, name: &str) -> Result<()> {
 
     fs::create_dir_all(root.join(".broadsword"))?;
     fs::create_dir_all(root.join("data"))?;
+    fs::create_dir_all(root.join("notebooks"))?;
+    fs::write(
+        root.join("notebooks").join("overview.py"),
+        "import marimo\n\napp = marimo.App()\n\n@app.cell\ndef _():\n    import marimo as mo\n    return mo.md(\"# Broadsword notebook\")\n\nif __name__ == \"__main__\":\n    app.run()\n",
+    )?;
 
     fs::write(root.join("project.yaml"), project_template(name))?;
     fs::write(root.join("context.yaml"), context_template(name))?;
@@ -72,9 +77,21 @@ auth:
 pipelines:
   - name: count_events
     branch: main
+    runner: sql
     steps:
       - name: count
         sql: SELECT count(*) AS event_count FROM analytics.example_events
+
+autopilot:
+  enabled: true
+  interval_secs: 300
+
+policies: []
+
+catalog_sync:
+  - kind: openmetadata
+  - kind: datahub
+  - kind: unity
 "#
     )
 }

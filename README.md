@@ -45,7 +45,9 @@ broadsword mcp
 # SQL pipeline from project.yaml, context sync, and maintenance
 broadsword pipeline list
 broadsword pipeline run count_events
-broadsword context export
+broadsword pr-report feat/mrr
+broadsword context sync
+broadsword notebook
 broadsword maintain expire
 ```
 
