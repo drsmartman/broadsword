@@ -61,13 +61,13 @@ Ship first: a Merge button on the Diff page, after the row delta, and no merge t
 
 The Diff page lists what changed in `context.yaml` (tables, columns, PII flags, metrics, verified queries) beside the snapshot and row delta.
 
-Ship first: that list on the Diff page for the branch under review.
+Shipped: creating a branch saves a copy of `context.yaml`. The Diff page lists changes against that copy beside the row delta.
 
 ### 4. The data-PR report is computed from the catalog and can be committed
 
 `broadsword pr-report` already prints markdown. The Diff page and a read-only MCP tool return the same text. The agent’s own summary is not the record.
 
-Ship first: render that report on the Diff page and return it from a read-only MCP tool.
+Shipped: the Diff page renders that markdown, and the read-only MCP tool `pr_report` returns the same text.
 
 ### 5. The permission file in the repo is the permission the agent gets
 
@@ -90,6 +90,8 @@ Every Studio screen should have an agent tool, and every agent tool should have 
 | Explorer search | `search_context` | tool exists, screen missing |
 | Diff, snapshot table | `diff_branch` | exists |
 | Diff, row delta | `data_diff` | missing |
+| Diff, context.yaml changes | read the saved branch snapshot | shipped on the page |
+| Diff, data PR report | `pr_report` | read-only |
 | Pipelines | `run_pipeline` | exists |
 | Governance | read `broadsword://project` | exists |
 | Config, context.yaml | read `broadsword://context` | exists |

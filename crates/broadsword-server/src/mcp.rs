@@ -224,6 +224,8 @@ fn call_tool(ctx: &McpContext<'_>, params: &Value) -> std::result::Result<Value,
                 .map_err(|err| err.to_string())?;
             broadsword_core::append_branch_name(ctx.workspace_root, name)
                 .map_err(|err| err.to_string())?;
+            broadsword_core::remember_context_base(ctx.workspace_root, name)
+                .map_err(|err| err.to_string())?;
             let mut value = serde_json::to_value(&info).unwrap_or_else(|_| json!({}));
             if let Value::Object(map) = &mut value {
                 map.insert("recorded_in".into(), json!("branches.txt"));
@@ -254,6 +256,13 @@ fn call_tool(ctx: &McpContext<'_>, params: &Value) -> std::result::Result<Value,
                 .diff_branch(branch, base)
                 .map_err(|err| err.to_string())?;
             serde_json::to_string_pretty(&diff).unwrap_or_else(|_| "[]".into())
+        }
+        "pr_report" => {
+            let branch = required_str(&args, "branch")?;
+            let base = args.get("base").and_then(Value::as_str).unwrap_or("main");
+            ctx.catalog
+                .pr_report(branch, base)
+                .map_err(|err| err.to_string())?
         }
         "run_pipeline" => {
             let name = required_str(&args, "name")?;
@@ -372,6 +381,7 @@ fn tool_defs() -> Value {
         { "name": "switch_branch", "description": "Switch the catalog current branch", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
         { "name": "query", "description": "Run governed SQL on a branch", "inputSchema": { "type": "object", "properties": { "sql": { "type": "string" }, "branch": { "type": "string" } }, "required": ["sql"] } },
         { "name": "diff_branch", "description": "Snapshot diff of a branch against a base", "inputSchema": { "type": "object", "properties": { "branch": { "type": "string" }, "base": { "type": "string" } }, "required": ["branch"] } },
+        { "name": "pr_report", "description": "Read-only markdown data PR report computed from the catalog", "inputSchema": { "type": "object", "properties": { "branch": { "type": "string" }, "base": { "type": "string" } }, "required": ["branch"] } },
         { "name": "run_pipeline", "description": "Run a named SQL pipeline from project.yaml", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
         { "name": "ingest_file", "description": "Register a CSV or text file that already sits inside the workspace as a table", "inputSchema": { "type": "object", "properties": { "path": { "type": "string" }, "table": { "type": "string" }, "branch": { "type": "string" } }, "required": ["path", "table"] } }
     ])
@@ -408,6 +418,41 @@ mod tests {
     fn tool_list_has_no_merge() {
         let text = tool_defs().to_string();
         assert!(!text.to_lowercase().contains("merge"));
+        assert!(text.contains("pr_report"));
+    }
+
+    #[test]
+    fn pr_report_tool_returns_the_catalog_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(dir.path().join("catalog.db"), dir.path().join("data")).unwrap();
+        catalog
+            .execute_sql("CREATE TABLE analytics.events AS SELECT 1 AS id", Some("main"))
+            .unwrap();
+        catalog.create_branch("feat/x", "main").unwrap();
+        let project: ProjectManifest = serde_yaml::from_str(&broadsword_core::project_template("demo")).unwrap();
+        let context: ContextManifest = serde_yaml::from_str(&broadsword_core::context_template("demo")).unwrap();
+        let session = session_for_role(&project, &context, "agent").unwrap();
+        let ctx = McpContext {
+            catalog: &catalog,
+            context_yaml: "",
+            context: &context,
+            project: &project,
+            session: &session,
+            workspace_root: dir.path(),
+        };
+        let report = handle_mcp(
+            &ctx,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": "pr_report", "arguments": { "branch": "feat/x" } }
+            }),
+        );
+        let text = report.pointer("/result/content/0/text").unwrap().as_str().unwrap();
+        let cli = catalog.pr_report("feat/x", "main").unwrap();
+        assert_eq!(text, cli);
+        assert!(text.contains("# Data PR `feat/x`"));
     }
 
     #[test]
