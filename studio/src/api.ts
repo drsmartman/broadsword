@@ -2,7 +2,9 @@ import {
   sampleBranches,
   sampleCatalogTree,
   sampleCreateBranch,
+  sampleContextDiff,
   sampleDiff,
+  samplePrReport,
   sampleSql,
   sampleSwitchBranch,
   sampleValidation,
@@ -38,6 +40,8 @@ export type BranchInfo = {
   parent: string | null;
   created_at: string;
   is_current: boolean;
+  recorded?: boolean;
+  local?: boolean;
 };
 
 export type TableInfo = {
@@ -169,6 +173,48 @@ export async function switchBranch(name: string): Promise<void> {
   setStoredBranch(name);
 }
 
+export type ColumnContract = {
+  table: string;
+  missing_declared: string[];
+  undeclared: string[];
+};
+
+export async function fetchSchemaCheck(branch?: string): Promise<ColumnContract[]> {
+  const selected = branch || getStoredBranch() || "main";
+  return liveOrSample(
+    async () =>
+      readJson(
+        await fetch(`/api/v1/schema-check?branch=${encodeURIComponent(selected)}`, {
+          headers: branchHeaders(selected),
+        }),
+      ),
+    () => [],
+  );
+}
+
+export async function registerFile(
+  table: string,
+  path: string,
+  branch?: string,
+): Promise<void> {
+  const selected = branch || getStoredBranch() || "main";
+  await liveOrSample(
+    async () => {
+      await readJson(
+        await fetch("/api/v1/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table, path, branch: selected }),
+        }),
+      );
+      return undefined;
+    },
+    () => {
+      throw new Error("Register a file from a running Broadsword workspace. The sample portal has no files to load.");
+    },
+  );
+}
+
 export async function createBranch(name: string, from: string): Promise<BranchInfo> {
   return liveOrSample(
     async () =>
@@ -251,6 +297,59 @@ export async function fetchGovernance(): Promise<Governance> {
   return liveOrSample(
     async () => readJson(await fetch("/api/v1/governance")),
     () => sampleGovernance(),
+  );
+}
+
+export async function mergeBranch(name: string, into = "main"): Promise<string[]> {
+  return liveOrSample(
+    async () => {
+      const body = await readJson<{ updated_tables: string[] }>(
+        await fetch(`/api/v1/branches/${encodeURIComponent(name)}/merge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ into }),
+        }),
+      );
+      return body.updated_tables ?? [];
+    },
+    () => {
+      throw new Error("Merge runs on a live workspace. Agents cannot merge.");
+    },
+  );
+}
+
+export type ContextChange = {
+  kind: string;
+  subject: string;
+  name: string;
+  detail: string;
+};
+
+export type ContextDiff = {
+  branch: string;
+  recorded: boolean;
+  changes: ContextChange[];
+};
+
+export async function fetchContextDiff(branch: string): Promise<ContextDiff> {
+  return liveOrSample(
+    async () =>
+      readJson(
+        await fetch(`/api/v1/branches/${encodeURIComponent(branch)}/context-diff`),
+      ),
+    () => sampleContextDiff(branch),
+  );
+}
+
+export async function fetchPrReport(branch: string): Promise<string> {
+  return liveOrSample(
+    async () => {
+      const body = await readJson<{ markdown: string }>(
+        await fetch(`/api/v1/branches/${encodeURIComponent(branch)}/pr-report`),
+      );
+      return body.markdown;
+    },
+    () => samplePrReport(branch),
   );
 }
 

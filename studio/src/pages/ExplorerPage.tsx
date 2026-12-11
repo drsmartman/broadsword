@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { createBranch, fetchCatalogTree, type CatalogTree } from "../api";
+import {
+  createBranch,
+  fetchCatalogTree,
+  fetchSchemaCheck,
+  registerFile,
+  type CatalogTree,
+  type ColumnContract,
+} from "../api";
 
 export default function ExplorerPage({
   branch,
@@ -12,22 +19,69 @@ export default function ExplorerPage({
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [table, setTable] = useState("analytics.notes");
+  const [filePath, setFilePath] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [contracts, setContracts] = useState<ColumnContract[]>([]);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     setTree(null);
-    fetchCatalogTree(branch)
-      .then(setTree)
+    Promise.all([fetchCatalogTree(branch), fetchSchemaCheck(branch)])
+      .then(([nextTree, nextContracts]) => {
+        setTree(nextTree);
+        setContracts(nextContracts);
+      })
       .catch((err: Error) => setError(err.message));
-  }, [branch]);
+  }, [branch, reload]);
 
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Lakehouse explorer</h1>
+        <h1 className="text-2xl font-semibold text-white">Explorer</h1>
         <p className="text-sm text-slate-400">
-          Branch <code className="text-sky-300">{tree?.branch ?? branch}</code>
+          Tables on <code className="text-sky-300">{tree?.branch ?? branch}</code>. Register a
+          file that is already in this workspace. Columns are checked against context.yaml.
         </p>
       </div>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setRegistering(true);
+          setError(null);
+          try {
+            await registerFile(table, filePath, branch);
+            setReload((value) => value + 1);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setRegistering(false);
+          }
+        }}
+      >
+        <input
+          className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+          aria-label="Table name"
+          placeholder="analytics.notes"
+          value={table}
+          onChange={(e) => setTable(e.target.value)}
+        />
+        <input
+          className="min-w-64 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+          aria-label="File path inside the workspace"
+          placeholder="notes.csv"
+          value={filePath}
+          onChange={(e) => setFilePath(e.target.value)}
+        />
+        <button
+          type="submit"
+          className="rounded-md bg-sky-500 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-60"
+          disabled={registering || table.trim() === "" || filePath.trim() === ""}
+        >
+          {registering ? "Registering…" : "Register file"}
+        </button>
+      </form>
       <form
         data-tour="create-branch"
         className="flex flex-wrap items-center gap-2"
@@ -60,6 +114,9 @@ export default function ExplorerPage({
         >
           {creating ? "Creating…" : `Create from ${branch}`}
         </button>
+        <p className="w-full text-xs text-slate-500">
+          This name is appended to branches.txt. The table files stay on this machine.
+        </p>
       </form>
       {error ? (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">
@@ -93,6 +150,11 @@ export default function ExplorerPage({
                             snapshot {t.snapshot_id ?? "—"} · {t.files.length} file(s) ·{" "}
                             {t.schema.map((c) => c.name).join(", ")}
                           </div>
+                          <ContractLine
+                            contract={contracts.find(
+                              (item) => item.table === `${t.namespace}.${t.name}`,
+                            )}
+                          />
                         </div>
                       </div>
                     </li>
@@ -103,6 +165,26 @@ export default function ExplorerPage({
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function ContractLine({ contract }: { contract?: ColumnContract }) {
+  if (!contract) {
+    return <div className="text-xs text-slate-500">not described in context.yaml</div>;
+  }
+  if (contract.missing_declared.length === 0 && contract.undeclared.length === 0) {
+    return <div className="text-xs text-emerald-300">columns match context.yaml</div>;
+  }
+  return (
+    <div className="text-xs text-amber-200">
+      {contract.missing_declared.length > 0
+        ? `missing ${contract.missing_declared.join(", ")}`
+        : "no missing columns"}
+      {" · "}
+      {contract.undeclared.length > 0
+        ? `undeclared ${contract.undeclared.join(", ")}`
+        : "no undeclared columns"}
     </div>
   );
 }

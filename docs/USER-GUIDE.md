@@ -26,7 +26,7 @@ Overview is the workspace `init` created. The name, storage, and schema versions
 
 ## 2. Branch before you change data
 
-A branch is a named set of Iceberg snapshot pointers. Creating one leaves the Parquet files where they are. `main` is the production branch.
+A branch is a named set of Iceberg snapshot pointers. Creating one leaves the table files where they are. `main` is the production branch. The name is written to `branches.txt`.
 
 In Explorer, type a name such as `feat/mrr` and create it from the current branch. Then choose that branch in the header. Every SQL query, diff, and notebook follows the header selection.
 

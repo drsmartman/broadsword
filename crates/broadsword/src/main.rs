@@ -4,7 +4,11 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use broadsword_catalog::Catalog;
-use broadsword_core::{init_workspace, validate_workspace, Workspace};
+use broadsword_core::{
+    append_branch_name, check_branch_name, context_changes, forget_context_base, init_workspace,
+    load_context_base, read_branch_names, remember_context_base, remove_branch_name,
+    validate_workspace, Workspace,
+};
 use clap::{Parser, Subcommand};
 use tracing::info;
 
@@ -205,18 +209,40 @@ async fn run() -> Result<()> {
             Ok(())
         }
         Commands::Branch { action } => {
-            let catalog = open_catalog(&path)?;
+            let workspace = open_workspace(&path)?;
+            let catalog = Catalog::open(
+                workspace.state_dir().join("catalog.db"),
+                workspace.root().join("data"),
+            )
+            .context("failed to open catalog")?;
             match action {
                 BranchCommands::Create { name, from } => {
+                    check_branch_name(&name)?;
                     let info = catalog.create_branch(&name, &from)?;
+                    append_branch_name(workspace.root(), &name)?;
+                    remember_context_base(workspace.root(), &name)?;
                     println!("created branch {} (from {})", info.name, from);
+                    println!("recorded {} in branches.txt", info.name);
                 }
                 BranchCommands::List => {
-                    for b in catalog.list_branches()? {
+                    let recorded = read_branch_names(workspace.root())?;
+                    let catalog_branches = catalog.list_branches()?;
+                    for b in &catalog_branches {
                         let mark = if b.is_current { "*" } else { " " };
-                        let parent = b.parent.unwrap_or_else(|| "-".into());
-                        println!("{mark} {} (parent: {})", b.name, parent);
+                        let parent = b.parent.clone().unwrap_or_else(|| "-".into());
+                        let shared = if recorded.iter().any(|name| name == &b.name) {
+                            " recorded"
+                        } else {
+                            ""
+                        };
+                        println!("{mark} {} (parent: {}){shared}", b.name, parent);
                     }
+                    for name in &recorded {
+                        if !catalog_branches.iter().any(|b| &b.name == name) {
+                            println!("  {name} (branches.txt, no local copy)");
+                        }
+                    }
+                    println!("branches.txt: {}", recorded.join(", "));
                 }
                 BranchCommands::Switch { name } => {
                     catalog.set_current_branch(&name)?;
@@ -235,13 +261,21 @@ async fn run() -> Result<()> {
                 }
                 BranchCommands::Delete { name } => {
                     catalog.delete_branch(&name)?;
+                    remove_branch_name(workspace.root(), &name)?;
+                    forget_context_base(workspace.root(), &name)?;
                     println!("deleted branch {name}");
+                    println!("removed {name} from branches.txt");
                 }
             }
             Ok(())
         }
         Commands::Diff { branch, base } => {
-            let catalog = open_catalog(&path)?;
+            let workspace = open_workspace(&path)?;
+            let catalog = Catalog::open(
+                workspace.state_dir().join("catalog.db"),
+                workspace.root().join("data"),
+            )
+            .context("failed to open catalog")?;
             let diff = catalog.diff_branch(&branch, &base)?;
             if diff.is_empty() {
                 println!("no tables to compare");
@@ -256,6 +290,23 @@ async fn run() -> Result<()> {
                     entry.main_snapshot,
                     entry.base_snapshot
                 );
+            }
+            match load_context_base(workspace.root(), &branch)? {
+                Some(base_yaml) => {
+                    let head = workspace.read_context_yaml().unwrap_or_default();
+                    let changes = context_changes(&base_yaml, &head)?;
+                    println!("context.yaml:");
+                    if changes.is_empty() {
+                        println!("  no definition changes");
+                    }
+                    for change in changes {
+                        println!("  {} {} {}", change.kind, change.subject, change.name);
+                        if !change.detail.is_empty() {
+                            println!("    {}", change.detail);
+                        }
+                    }
+                }
+                None => println!("context.yaml: no snapshot from branch create"),
             }
             Ok(())
         }
@@ -291,6 +342,7 @@ fn cmd_mcp(path: &PathBuf, role: &str) -> Result<()> {
                 context: &context,
                 project: &project,
                 session: &session,
+                workspace_root: workspace.root(),
             },
             &request,
         );
@@ -339,6 +391,7 @@ fn cmd_pipeline(path: &PathBuf, action: PipelineCommands) -> Result<()> {
                     context: &context,
                     project: &project,
                     session: &session,
+                    workspace_root: workspace.root(),
                 },
                 &serde_json::json!({
                     "jsonrpc": "2.0",

@@ -35,8 +35,10 @@ export default function ValidationPage() {
         ].join(" ")}
       >
         {report.ok
-          ? "Both manifests passed validation."
-          : "Validation failed — see issues below."}
+          ? "Manifests are valid, and described tables match their columns."
+          : report.project_ok && report.context_ok
+            ? "Manifests are valid. Column contract has mismatches."
+            : "Validation failed. See issues below."}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <StatusChip label="project.yaml" ok={report.project_ok} />

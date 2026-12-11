@@ -35,7 +35,7 @@ cargo run -p broadsword -- validate
 cargo run -p broadsword -- up --studio-dir ../studio/dist
 ```
 
-Open **http://localhost:8080** for Studio. The header **Tour** walks the seeded `analytics.example_events` table (workspace, branch, SQL, diff, agent guardrails). **Guide** is the same path in writing, and [docs/USER-GUIDE.md](docs/USER-GUIDE.md) is that page for the repo. Use the header branch switcher to change catalog branches.
+Open **http://localhost:8080** for Studio. The header **Tour** walks the seeded `analytics.example_events` table (workspace, branch, SQL, diff, agent guardrails). **Guide** is the same path in writing, and [docs/USER-GUIDE.md](docs/USER-GUIDE.md) is that page for the repo. The header branch switcher reads `branches.txt`. The catalog copy stays on this machine.
 
 `init` seeds `analytics.example_events` with two rows. The `agent` role cannot write `main`, and it masks columns tagged `pii: true`.
 
@@ -55,7 +55,7 @@ broadsword maintain expire
 ### Branches & SQL
 
 ```bash
-# From a workspace directory
+# From a workspace directory. This also appends the name to branches.txt.
 cargo run -p broadsword -- branch create feat/mrr
 cargo run -p broadsword -- branch list
 cargo run -p broadsword -- diff feat/mrr

@@ -2,6 +2,7 @@ import type {
   BranchDiffEntry,
   BranchInfo,
   CatalogTree,
+  ContextDiff,
   SqlResponse,
   ValidationReport,
   WorkspaceInfo,
@@ -98,12 +99,16 @@ let branches: BranchInfo[] = [
     parent: null,
     created_at: "2026-12-09T05:26:57Z",
     is_current: true,
+    recorded: true,
+    local: true,
   },
   {
     name: "feat/mrr",
     parent: "main",
     created_at: "2026-12-09T05:27:16Z",
     is_current: false,
+    recorded: true,
+    local: true,
   },
 ];
 
@@ -145,6 +150,8 @@ export function sampleCreateBranch(name: string, from: string): BranchInfo {
     parent: from,
     created_at: new Date().toISOString(),
     is_current: false,
+    recorded: true,
+    local: true,
   };
   branches = [...branches, created];
   return created;
@@ -181,6 +188,34 @@ export function sampleDiff(branch: string): BranchDiffEntry[] {
           },
         ]),
   ];
+}
+
+export function sampleContextDiff(branch: string): ContextDiff {
+  if (branch === "main") {
+    return { branch, recorded: false, changes: [] };
+  }
+  return {
+    branch,
+    recorded: true,
+    changes: [
+      {
+        kind: "changed",
+        subject: "pii",
+        name: "analytics.example_events.email",
+        detail: "false → true",
+      },
+      {
+        kind: "added",
+        subject: "metric",
+        name: "revenue",
+        detail: "sum(mrr)",
+      },
+    ],
+  };
+}
+
+export function samplePrReport(branch: string): string {
+  return `# Data PR \`${branch}\` against \`main\`\n\n| Table | Status | Branch snapshot | Base snapshot |\n| --- | --- | --- | --- |\n| analytics.mrr | advanced | 2 | — |\n\n\`analytics.mrr\` row delta: +1 / -0\n`;
 }
 
 export function sampleSql(sql: string, branch: string): SqlResponse {

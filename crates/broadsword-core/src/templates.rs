@@ -27,6 +27,7 @@ pub fn init_workspace(root: &Path, name: &str) -> Result<()> {
 
     fs::write(root.join("project.yaml"), project_template(name))?;
     fs::write(root.join("context.yaml"), context_template(name))?;
+    crate::write_branch_list(root, &["main".into()])?;
     fs::write(
         root.join(".broadsword").join("README.md"),
         "# Broadsword local state\n\nThis directory holds local runtime metadata. Do not commit secrets here.\n",

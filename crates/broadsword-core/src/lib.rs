@@ -1,5 +1,6 @@
 //! Broadsword workspace schemas, templates, and validation.
 
+mod branches;
 mod context;
 mod error;
 mod oidc;
@@ -10,6 +11,7 @@ mod templates;
 mod validate;
 mod workspace;
 
+pub use branches::*;
 pub use context::*;
 pub use error::*;
 pub use oidc::*;

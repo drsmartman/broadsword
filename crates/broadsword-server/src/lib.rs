@@ -12,7 +12,11 @@ use broadsword_catalog::{
     BranchInfo, Catalog, CatalogError, CatalogTree, ColumnSchema, SqlRequest, SqlResponse,
     TableIdent, TableInfo,
 };
-use broadsword_core::{validate_workspace, ContextManifest, ProjectManifest, Workspace};
+use broadsword_core::{
+    append_branch_name, check_branch_name, context_changes, forget_context_base, load_context_base,
+    read_branch_names, remember_context_base, remove_branch_name, validate_workspace, ContextChange,
+    ContextManifest, ProjectManifest, Workspace,
+};
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -116,6 +120,8 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
             axum::routing::delete(delete_branch),
         )
         .route("/api/v1/branches/{name}/diff", get(diff_branch))
+        .route("/api/v1/branches/{name}/context-diff", get(context_diff_handler))
+        .route("/api/v1/branches/{name}/pr-report", get(pr_report_handler))
         .route("/api/v1/branches/{name}/merge", post(merge_branch))
         .route("/api/v1/catalog/tree", get(catalog_tree))
         .route("/api/v1/sql", post(run_sql))
@@ -126,6 +132,7 @@ pub async fn serve(workspace: Workspace, bind: SocketAddr, studio_dir: PathBuf) 
         .route("/api/v1/branches/{name}/data-diff", get(data_diff_handler))
         .route("/api/v1/pipelines/{name}/run", post(run_pipeline_handler))
         .route("/api/v1/ingest", post(ingest_handler))
+        .route("/api/v1/schema-check", get(schema_check_handler))
         .route("/api/v1/maintenance/expire", post(expire_handler))
         .route("/api/v1/maintenance/compact", post(compact_handler))
         .route("/catalog/v1/config", get(iceberg_config))
@@ -264,11 +271,123 @@ async fn workspace_handler(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn validate_handler(State(state): State<AppState>) -> impl IntoResponse {
-    Json(validate_workspace(&state.workspace))
+    let mut report = validate_workspace(&state.workspace);
+    if let Some(context) = &report.context {
+        let branch = state.catalog.current_branch().unwrap_or_else(|_| "main".into());
+        if let Ok(tree) = state.catalog.tree(&branch) {
+            let actual = table_columns(&tree);
+            for contract in context.column_contracts(&actual) {
+                if contract.missing_declared.is_empty() && contract.undeclared.is_empty() {
+                    continue;
+                }
+                report.issues.push(broadsword_core::ValidationIssue {
+                    path: format!("catalog.{}", contract.table),
+                    message: format!(
+                        "missing declared columns: {}; undeclared columns: {}",
+                        join_or_none(&contract.missing_declared),
+                        join_or_none(&contract.undeclared)
+                    ),
+                });
+                report.ok = false;
+            }
+        }
+    }
+    Json(report)
 }
 
-async fn list_branches(State(state): State<AppState>) -> Result<Json<Vec<BranchInfo>>, Response> {
-    state.catalog.list_branches().map(Json).map_err(map_err)
+async fn schema_check_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<BranchQuery>,
+) -> Result<Json<Vec<broadsword_core::ColumnContract>>, Response> {
+    let report = validate_workspace(&state.workspace);
+    let context = report
+        .context
+        .ok_or_else(|| bad_request("context.yaml is invalid"))?;
+    let branch = branch_from(&headers, query.branch.as_deref(), None);
+    let tree = state.catalog.tree(&branch).map_err(map_err)?;
+    Ok(Json(context.column_contracts(&table_columns(&tree))))
+}
+
+fn table_columns(tree: &CatalogTree) -> Vec<(String, Vec<String>)> {
+    tree.namespaces
+        .iter()
+        .flat_map(|namespace| {
+            namespace.tables.iter().map(|table| {
+                (
+                    format!("{}.{}", table.namespace, table.name),
+                    table.schema.iter().map(|column| column.name.clone()).collect(),
+                )
+            })
+        })
+        .collect()
+}
+
+fn join_or_none(names: &[String]) -> String {
+    if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(", ")
+    }
+}
+
+async fn list_branches(State(state): State<AppState>) -> Result<Json<Vec<ListedBranch>>, Response> {
+    let catalog = state.catalog.list_branches().map_err(map_err)?;
+    let recorded =
+        read_branch_names(state.workspace.root()).map_err(|err| bad_request(err.to_string()))?;
+    Ok(Json(combine_branches(&catalog, &recorded)))
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+struct ListedBranch {
+    name: String,
+    parent: Option<String>,
+    created_at: String,
+    is_current: bool,
+    recorded: bool,
+    local: bool,
+}
+
+fn combine_branches(catalog: &[BranchInfo], recorded: &[String]) -> Vec<ListedBranch> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for name in recorded {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(info) = catalog.iter().find(|branch| &branch.name == name) {
+            out.push(ListedBranch {
+                name: info.name.clone(),
+                parent: info.parent.clone(),
+                created_at: info.created_at.clone(),
+                is_current: info.is_current,
+                recorded: true,
+                local: true,
+            });
+        } else {
+            out.push(ListedBranch {
+                name: name.clone(),
+                parent: None,
+                created_at: String::new(),
+                is_current: false,
+                recorded: true,
+                local: false,
+            });
+        }
+    }
+    for info in catalog {
+        if seen.insert(info.name.clone()) {
+            out.push(ListedBranch {
+                name: info.name.clone(),
+                parent: info.parent.clone(),
+                created_at: info.created_at.clone(),
+                is_current: info.is_current,
+                recorded: false,
+                local: true,
+            });
+        }
+    }
+    out
 }
 
 async fn get_current_branch(State(state): State<AppState>) -> Result<Json<serde_json::Value>, Response> {
@@ -288,6 +407,15 @@ async fn switch_branch(
     State(state): State<AppState>,
     Json(body): Json<SwitchBranchRequest>,
 ) -> Result<Json<serde_json::Value>, Response> {
+    if state.catalog.ensure_branch(&body.name).is_err() {
+        let recorded = read_branch_names(state.workspace.root()).unwrap_or_default();
+        if recorded.iter().any(|name| name == &body.name) {
+            return Err(bad_request(format!(
+                "branch '{}' is listed in branches.txt and has no local catalog copy",
+                body.name
+            )));
+        }
+    }
     state.catalog.set_current_branch(&body.name).map_err(map_err)?;
     Ok(Json(serde_json::json!({ "branch": body.name })))
 }
@@ -296,11 +424,16 @@ async fn create_branch(
     State(state): State<AppState>,
     Json(body): Json<CreateBranchRequest>,
 ) -> Result<Json<BranchInfo>, Response> {
-    state
+    check_branch_name(&body.name).map_err(|err| bad_request(err.to_string()))?;
+    let info = state
         .catalog
         .create_branch(&body.name, &body.from)
-        .map(Json)
-        .map_err(map_err)
+        .map_err(map_err)?;
+    append_branch_name(state.workspace.root(), &body.name)
+        .map_err(|err| bad_request(err.to_string()))?;
+    remember_context_base(state.workspace.root(), &body.name)
+        .map_err(|err| bad_request(err.to_string()))?;
+    Ok(Json(info))
 }
 
 async fn delete_branch(
@@ -308,7 +441,64 @@ async fn delete_branch(
     AxumPath(name): AxumPath<String>,
 ) -> Result<StatusCode, Response> {
     state.catalog.delete_branch(&name).map_err(map_err)?;
+    remove_branch_name(state.workspace.root(), &name).map_err(|err| bad_request(err.to_string()))?;
+    forget_context_base(state.workspace.root(), &name).map_err(|err| bad_request(err.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct ContextDiffBody {
+    branch: String,
+    recorded: bool,
+    changes: Vec<ContextChange>,
+}
+
+async fn context_diff_handler(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+) -> Result<Json<ContextDiffBody>, Response> {
+    let Some(base_yaml) = load_context_base(state.workspace.root(), &name)
+        .map_err(|err| bad_request(err.to_string()))?
+    else {
+        return Ok(Json(ContextDiffBody {
+            branch: name,
+            recorded: false,
+            changes: Vec::new(),
+        }));
+    };
+    let head = state
+        .workspace
+        .read_context_yaml()
+        .map_err(|err| bad_request(err.to_string()))?;
+    let changes = context_changes(&base_yaml, &head).map_err(|err| bad_request(err.to_string()))?;
+    Ok(Json(ContextDiffBody {
+        branch: name,
+        recorded: true,
+        changes,
+    }))
+}
+
+#[derive(Serialize)]
+struct PrReportBody {
+    markdown: String,
+}
+
+#[derive(Deserialize)]
+struct ReportQuery {
+    #[serde(default = "default_from_branch")]
+    base: String,
+}
+
+async fn pr_report_handler(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+    Query(query): Query<ReportQuery>,
+) -> Result<Json<PrReportBody>, Response> {
+    let markdown = state
+        .catalog
+        .pr_report(&name, &query.base)
+        .map_err(map_err)?;
+    Ok(Json(PrReportBody { markdown }))
 }
 
 async fn diff_branch(
@@ -325,12 +515,26 @@ async fn diff_branch(
 
 async fn merge_branch(
     State(state): State<AppState>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
     Json(body): Json<MergeBranchRequest>,
-) -> impl IntoResponse {
+) -> Result<Json<serde_json::Value>, Response> {
+    let role_name = role_from(&headers, "engineer");
+    if let Ok((project, _, _)) = load_manifests(&state.workspace) {
+        let blocked = role_name == "agent"
+            || project
+                .role(&role_name)
+                .map(|role| !role.can_write_main)
+                .unwrap_or(false);
+        if blocked {
+            return Err(bad_request(
+                "only a person can merge. Agents cannot.",
+            ));
+        }
+    }
     match state.catalog.merge_branch(&name, &body.into) {
-        Ok(updated) => Json(serde_json::json!({ "updated_tables": updated })).into_response(),
-        Err(err) => map_err(err),
+        Ok(updated) => Ok(Json(serde_json::json!({ "updated_tables": updated }))),
+        Err(err) => Err(map_err(err)),
     }
 }
 
@@ -391,6 +595,7 @@ async fn mcp_http(
             context: &context,
             project: &project,
             session: &session,
+            workspace_root: state.workspace.root(),
         },
         &body,
     );
@@ -438,6 +643,7 @@ async fn run_pipeline_handler(
             context: &context,
             project: &project,
             session: &session,
+            workspace_root: state.workspace.root(),
         },
         &serde_json::json!({
             "jsonrpc": "2.0",
@@ -727,6 +933,36 @@ async fn studio_placeholder() -> Html<&'static str> {
 <html lang="en"><head><meta charset="utf-8" /><title>Broadsword Studio</title></head>
 <body><h1>Broadsword Studio</h1><p>Build studio with <code>cd studio && pnpm build</code>.</p></body></html>"#,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_names_lead_the_switcher_list() {
+        let catalog = vec![
+            BranchInfo {
+                name: "main".into(),
+                parent: None,
+                created_at: "t".into(),
+                is_current: true,
+            },
+            BranchInfo {
+                name: "feat/local".into(),
+                parent: Some("main".into()),
+                created_at: "t".into(),
+                is_current: false,
+            },
+        ];
+        let listed = combine_branches(&catalog, &["main".into(), "feat/remote".into()]);
+        assert_eq!(listed[0].name, "main");
+        assert!(listed[0].recorded && listed[0].local);
+        assert_eq!(listed[1].name, "feat/remote");
+        assert!(listed[1].recorded && !listed[1].local);
+        assert_eq!(listed[2].name, "feat/local");
+        assert!(!listed[2].recorded && listed[2].local);
+    }
 }
 
 pub fn resolve_studio_dir(explicit: Option<&Path>, workspace_root: &Path) -> PathBuf {

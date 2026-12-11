@@ -25,9 +25,9 @@ export const guideSections: GuideSection[] = [
     title: "Branch before you change data",
     route: "/explorer",
     target: "create-branch",
-    tour: "A branch is a named set of Iceberg snapshot pointers, so creating one leaves the Parquet files where they are. main is production. Type feat/mrr, create it from the current branch, then pick it in the header.",
+    tour: "A branch is a named set of Iceberg snapshot pointers, so creating one leaves the table files where they are. main is production. Type feat/mrr, create it from the current branch, then pick it in the header. The name is written to branches.txt.",
     paragraphs: [
-      "A branch is a named set of Iceberg snapshot pointers. Creating one leaves the Parquet files where they are. main is the production branch.",
+      "A branch is a named set of Iceberg snapshot pointers. Creating one leaves the table files where they are. main is the production branch. The name is written to branches.txt.",
       "In Explorer, type a name such as feat/mrr and create it from the current branch. Then choose that branch in the header. Every SQL query, diff, and notebook follows the header selection.",
     ],
     commands: [

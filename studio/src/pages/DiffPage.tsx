@@ -1,25 +1,49 @@
 import { useEffect, useState } from "react";
-import { fetchBranchDiff, fetchDataDiff, type BranchDiffEntry, type RowDiff } from "../api";
+import {
+  fetchBranchDiff,
+  fetchContextDiff,
+  fetchDataDiff,
+  fetchPrReport,
+  mergeBranch,
+  type BranchDiffEntry,
+  type ContextDiff,
+  type RowDiff,
+} from "../api";
 
 export default function DiffPage({ branch }: { branch: string }) {
   const [rows, setRows] = useState<BranchDiffEntry[] | null>(null);
   const [rowDiff, setRowDiff] = useState<RowDiff | null>(null);
+  const [definition, setDefinition] = useState<ContextDiff | null>(null);
+  const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
+  const [merged, setMerged] = useState<string[] | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     setRows(null);
     setRowDiff(null);
+    setDefinition(null);
+    setReport(null);
     setError(null);
     fetchBranchDiff(branch)
       .then(async (entries) => {
         setRows(entries);
+        if (branch === "main") return;
         const changed = entries.find((entry) => entry.status !== "unchanged");
-        if (!changed || branch === "main") return;
-        const diff = await fetchDataDiff(branch, `${changed.namespace}.${changed.table}`);
-        setRowDiff(diff);
+        const jobs: Promise<void>[] = [
+          fetchContextDiff(branch).then(setDefinition),
+          fetchPrReport(branch).then(setReport),
+        ];
+        if (changed) {
+          jobs.push(
+            fetchDataDiff(branch, `${changed.namespace}.${changed.table}`).then(setRowDiff),
+          );
+        }
+        await Promise.all(jobs);
       })
       .catch((err: Error) => setError(err.message));
-  }, [branch]);
+  }, [branch, reload]);
 
   return (
     <div className="space-y-4">
@@ -29,8 +53,9 @@ export default function DiffPage({ branch }: { branch: string }) {
         </h1>
         <p className="text-sm text-slate-400">
           <code className="text-sky-300">{branch}</code> compared with{" "}
-          <code className="text-sky-300">main</code>
+          <code className="text-sky-300">main</code>. Definition changes sit beside the row delta.
         </p>
+        <p className="text-sm text-slate-300">Only a person can merge. Agents cannot.</p>
       </div>
       {branch === "main" ? (
         <p className="text-sm text-slate-400">
@@ -79,17 +104,90 @@ export default function DiffPage({ branch }: { branch: string }) {
           </table>
         </div>
       ) : null}
-      {rowDiff ? (
+      {branch !== "main" ? (
+        <div className={`grid gap-4 ${rowDiff ? "lg:grid-cols-2" : ""}`}>
+          {rowDiff ? (
+            <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+              <h2 className="text-sm font-medium text-slate-200">
+                Row delta {rowDiff.namespace}.{rowDiff.table}
+              </h2>
+              <p className="text-sm text-slate-400">
+                +{rowDiff.added_count} added, −{rowDiff.removed_count} removed
+                {rowDiff.truncated ? " (preview truncated)" : ""}
+              </p>
+              <RowList title="Added" rows={rowDiff.added} />
+              <RowList title="Removed" rows={rowDiff.removed} />
+            </section>
+          ) : null}
+          <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h2 className="text-sm font-medium text-slate-200">Definition changes</h2>
+            <p className="text-sm text-slate-400">
+              context.yaml compared with the copy saved when this branch was created.
+            </p>
+            {definition && !definition.recorded ? (
+              <p className="text-sm text-slate-400">
+                No context.yaml snapshot was saved for this branch.
+              </p>
+            ) : null}
+            {definition?.recorded && definition.changes.length === 0 ? (
+              <p className="text-sm text-slate-400">
+                No changes in tables, columns, PII flags, metrics, or verified queries.
+              </p>
+            ) : null}
+            {definition && definition.changes.length > 0 ? (
+              <ul className="space-y-1 text-sm text-slate-200">
+                {definition.changes.map((change) => (
+                  <li key={`${change.kind}-${change.subject}-${change.name}`}>
+                    <span className={changeTone(change.kind)}>{change.kind}</span> {change.subject}{" "}
+                    <code className="text-sky-300">{change.name}</code>
+                    {change.detail ? <span className="text-slate-400"> — {change.detail}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
+      {report ? (
         <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-          <h2 className="text-sm font-medium text-slate-200">
-            Row delta {rowDiff.namespace}.{rowDiff.table}
-          </h2>
+          <h2 className="text-sm font-medium text-slate-200">Data PR report</h2>
           <p className="text-sm text-slate-400">
-            +{rowDiff.added_count} added, −{rowDiff.removed_count} removed
-            {rowDiff.truncated ? " (preview truncated)" : ""}
+            Computed from the catalog. The agent reads this same text and does not write the record.
           </p>
-          <RowList title="Added" rows={rowDiff.added} />
-          <RowList title="Removed" rows={rowDiff.removed} />
+          <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs text-slate-200">
+            {report}
+          </pre>
+        </section>
+      ) : null}
+      {branch !== "main" ? (
+        <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <button
+            type="button"
+            className="rounded-md bg-sky-500 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-60"
+            disabled={merging}
+            onClick={async () => {
+              setMerging(true);
+              setError(null);
+              try {
+                const updated = await mergeBranch(branch, "main");
+                setMerged(updated);
+                setReload((value) => value + 1);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setMerging(false);
+              }
+            }}
+          >
+            {merging ? "Merging…" : `Merge ${branch} into main`}
+          </button>
+          {merged ? (
+            <p className="text-sm text-emerald-300">
+              {merged.length === 0
+                ? "Merged into main. No tables changed."
+                : `Merged into main: ${merged.join(", ")}`}
+            </p>
+          ) : null}
         </section>
       ) : null}
     </div>
@@ -108,6 +206,12 @@ function RowList({ title, rows }: { title: string; rows: unknown[][] }) {
       </ul>
     </div>
   );
+}
+
+function changeTone(kind: string) {
+  if (kind === "added") return "text-emerald-300";
+  if (kind === "removed") return "text-rose-300";
+  return "text-amber-200";
 }
 
 function Status({ status }: { status: string }) {
