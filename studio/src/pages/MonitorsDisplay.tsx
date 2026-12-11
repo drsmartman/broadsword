@@ -149,9 +149,25 @@ const edges: { from: string; to: string; label: string }[] = [
 ];
 
 const healthTone: Record<Health, string> = {
-  healthy: "border-emerald-500/50 text-emerald-300",
-  watch: "border-amber-500/60 text-amber-200",
-  blocked: "border-rose-500/60 text-rose-200",
+  healthy: "border-emerald-400/70 text-emerald-300",
+  watch: "border-amber-400/80 text-amber-200",
+  blocked: "border-rose-400/80 text-rose-200",
+};
+
+const healthText: Record<Health, string> = {
+  healthy: "text-emerald-300",
+  watch: "text-amber-200",
+  blocked: "text-rose-200",
+};
+
+const stories: Record<Lens, string> = {
+  flow: "Two rows leave disk, take a name from Git, and stop at the agent mask.",
+  health: "Five stages are quiet. The feature branch, the dark engine, and the blocked write are the ones to look at.",
+  bottlenecks: "feat/mrr is still ahead of main. A scan past the local limit will not run.",
+  quality: "email is tagged as PII. The seed table matches the description in Git.",
+  transforms: "init wrote the rows. count_events counts them. The agent cannot rewrite main.",
+  access: "An engineer sees the email. An agent does not. MCP cannot write main.",
+  volumes: "2 rows on the seed table. 1 row waiting on feat/mrr. Nothing sent to an external engine.",
 };
 
 function byId(id: string) {
@@ -163,6 +179,7 @@ export default function MonitorsDisplay() {
   const [lens, setLens] = useState<Lens>("flow");
   const [selected, setSelected] = useState<string>("events");
   const [expanded, setExpanded] = useState(false);
+  const [motion, setMotion] = useState(true);
 
   useEffect(() => {
     function onChange() {
@@ -170,6 +187,11 @@ export default function MonitorsDisplay() {
     }
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (media.matches) setMotion(false);
   }, []);
 
   async function toggleFullScreen() {
@@ -186,6 +208,24 @@ export default function MonitorsDisplay() {
     }
   }
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      if (event.key >= "1" && event.key <= String(lenses.length)) {
+        setLens(lenses[Number(event.key) - 1].id);
+      }
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        const index = nodes.findIndex((node) => node.id === selected);
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        setSelected(nodes[(index + step + nodes.length) % nodes.length].id);
+      }
+      if (event.key === "f") void toggleFullScreen();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const focus = byId(selected);
   const watches = nodes.filter((node) => node.health !== "healthy").length;
 
@@ -200,9 +240,10 @@ export default function MonitorsDisplay() {
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
         <div>
           <h1 className="text-xl font-semibold text-white">Monitors</h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-300">{stories[lens]}</p>
+          <p className="mt-1 text-xs text-slate-500">
             {nodes.filter((node) => node.health === "healthy").length} healthy, {watches} to look at.
-            Demo catalog is 3 rows across two tables.
+            Arrow keys move. Number keys change the lens.
           </p>
         </div>
         <button
@@ -238,17 +279,32 @@ export default function MonitorsDisplay() {
             {edges.map((edge) => {
               const from = byId(edge.from);
               const to = byId(edge.to);
-              const hot = lens === "flow" || lens === "volumes";
+              const onPath = edge.from === selected || edge.to === selected;
+              const hot = onPath || lens === "flow" || lens === "volumes";
+              const path = `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
               return (
-                <line
-                  key={`${edge.from}-${edge.to}`}
-                  x1={from.x}
-                  y1={from.y}
-                  x2={to.x}
-                  y2={to.y}
-                  stroke={hot ? "#7dd3fc" : "#334155"}
-                  strokeWidth={hot ? 0.6 : 0.35}
-                />
+                <g key={`${edge.from}-${edge.to}`}>
+                  <line
+                    x1={from.x}
+                    y1={from.y}
+                    x2={to.x}
+                    y2={to.y}
+                    stroke={hot ? "#7dd3fc" : "#1e293b"}
+                    strokeWidth={onPath ? 0.9 : 0.35}
+                  />
+                  {motion && hot
+                    ? [0, 1.4].map((begin) => (
+                        <circle key={begin} r={onPath ? 1.05 : 0.7} fill="#e0f2fe">
+                          <animateMotion
+                            dur={onPath ? "2.4s" : "4.8s"}
+                            begin={`${begin}s`}
+                            repeatCount="indefinite"
+                            path={path}
+                          />
+                        </circle>
+                      ))
+                    : null}
+                </g>
               );
             })}
             <line
@@ -262,16 +318,23 @@ export default function MonitorsDisplay() {
             />
           </svg>
           {nodes.map((node) => {
-            const lit = node.lenses.includes(lens) || node.id === selected;
+            const onPath =
+              node.id === selected ||
+              edges.some(
+                (edge) =>
+                  (edge.from === selected && edge.to === node.id) ||
+                  (edge.to === selected && edge.from === node.id),
+              );
+            const lit = node.lenses.includes(lens) || onPath;
             return (
               <button
                 key={node.id}
                 type="button"
                 className={[
-                  "absolute w-[7.25rem] -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-slate-900/95 px-2 py-2 text-left shadow-lg transition sm:w-36 sm:px-3",
+                  "absolute w-[7.25rem] -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-slate-950/90 px-2 py-2 text-left shadow-lg transition duration-300 sm:w-36 sm:px-3",
                   healthTone[node.health],
-                  node.id === selected ? "ring-2 ring-sky-300" : "",
-                  lit ? "opacity-100" : "opacity-35",
+                  node.id === selected ? "z-20 scale-110 ring-2 ring-sky-200" : "z-10",
+                  lit ? "opacity-100" : "opacity-25",
                 ].join(" ")}
                 style={{ left: `${node.x}%`, top: `${node.y}%` }}
                 onClick={() => setSelected(node.id)}
@@ -299,7 +362,7 @@ export default function MonitorsDisplay() {
         <aside className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
           <div className="text-[10px] uppercase tracking-[0.16em] text-slate-500">{focus.kind}</div>
           <h2 className="mt-1 text-lg font-semibold text-white">{focus.name}</h2>
-          <p className={`mt-2 text-sm ${healthTone[focus.health].split(" ").at(-1)}`}>{focus.health}</p>
+          <p className={`mt-2 text-sm ${healthText[focus.health]}`}>{focus.health}</p>
           <dl className="mt-4 space-y-3 text-sm">
             <Detail label="Volume" value={focus.volume} />
             <Detail label="Quality" value={focus.quality} />
