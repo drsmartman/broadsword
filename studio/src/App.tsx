@@ -1,4 +1,4 @@
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import {
   fetchBranches,
@@ -12,7 +12,13 @@ import {
 } from "./api";
 import { guideSections, TOUR_STORAGE_KEY } from "./guide";
 import Mark from "./Mark";
+import StudioNav from "./StudioNav";
 import Tour from "./Tour";
+import ConversePage from "./pages/ConversePage";
+import ObservePage from "./pages/ObservePage";
+import ComputePage from "./pages/ComputePage";
+import SurfacePage from "./pages/SurfacePage";
+import { surfaces } from "./nav";
 import HomePage from "./pages/HomePage";
 import OverviewPage from "./pages/OverviewPage";
 import ConfigPage from "./pages/ConfigPage";
@@ -24,14 +30,6 @@ import GovernancePage from "./pages/GovernancePage";
 import PipelinesPage from "./pages/PipelinesPage";
 import NotebookPage from "./pages/NotebookPage";
 import GuidePage from "./pages/GuidePage";
-
-const navClass = ({ isActive }: { isActive: boolean }) =>
-  [
-    "block rounded-md px-3 py-2 text-sm font-medium transition",
-    isActive
-      ? "bg-sky-500/20 text-sky-200"
-      : "text-slate-300 hover:bg-slate-800 hover:text-white",
-  ].join(" ");
 
 export default function App() {
   const navigate = useNavigate();
@@ -83,40 +81,44 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="relative z-40 border-b border-slate-800 bg-slate-900/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <Link to="/" className="flex items-center gap-3">
-            <Mark className="h-8 w-8 text-sky-300" />
-            <div>
-              <div className="text-sm font-semibold tracking-wide text-white">Broadsword</div>
-              <div className="text-xs text-slate-400">
-                {workspace ? workspace.name : "loading workspace…"}
-              </div>
+    <div className="flex h-screen flex-col bg-slate-950 text-slate-100 lg:flex-row">
+      <aside className="flex max-h-72 shrink-0 flex-col border-b border-slate-800 bg-slate-900 lg:max-h-none lg:w-60 lg:border-b-0 lg:border-r">
+        <Link to="/" className="flex items-center gap-2 px-4 py-4 text-white">
+          <Mark className="h-7 w-7 text-sky-300" />
+          <div>
+            <div className="text-sm font-semibold tracking-tight">Broadsword</div>
+            <div className="text-[11px] text-slate-500">
+              {workspace ? workspace.name : "loading workspace…"}
             </div>
-          </Link>
+          </div>
+        </Link>
+        <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          <StudioNav />
+        </nav>
+      </aside>
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="relative z-40 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-3">
+          <div className="text-xs uppercase tracking-[0.16em] text-slate-500">Workspace</div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="text-right">
-              <label
-                className="flex items-center gap-2 text-xs text-slate-400"
-                data-tour="branch-switcher"
+            <label
+              className="flex items-center gap-2 text-xs text-slate-400"
+              data-tour="branch-switcher"
+            >
+              Branch
+              <select
+                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-100"
+                value={branch}
+                aria-label="Branch"
+                onChange={(e) => onBranchChange(e.target.value)}
               >
-                Branch
-                <select
-                  className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
-                  value={branch}
-                  aria-label="Branch"
-                  onChange={(e) => onBranchChange(e.target.value)}
-                >
-                  {branches.map((b) => (
-                    <option key={b.name} value={b.name}>
-                      {b.local === false ? `${b.name} (name only)` : b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="mt-1 text-[11px] text-slate-500">Names in branches.txt</div>
-            </div>
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.local === false ? `${b.name} (name only)` : b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               className="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-200"
@@ -134,47 +136,10 @@ export default function App() {
               </span>
             )}
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 lg:flex-row">
-        <nav className="relative z-20 flex shrink-0 flex-wrap gap-1 lg:w-52 lg:flex-col">
-          <NavLink to="/" end className={navClass}>
-            Home
-          </NavLink>
-          <NavLink to="/overview" className={navClass} data-tour="nav-overview">
-            Overview
-          </NavLink>
-          <NavLink to="/guide" className={navClass} data-tour="nav-guide">
-            Guide
-          </NavLink>
-          <NavLink to="/explorer" className={navClass}>
-            Explorer
-          </NavLink>
-          <NavLink to="/sql" className={navClass}>
-            SQL
-          </NavLink>
-          <NavLink to="/diff" className={navClass}>
-            Diff
-          </NavLink>
-          <NavLink to="/pipelines" className={navClass}>
-            Pipelines
-          </NavLink>
-          <NavLink to="/governance" className={navClass}>
-            Governance
-          </NavLink>
-          <NavLink to="/notebook" className={navClass}>
-            Notebook
-          </NavLink>
-          <NavLink to="/config" className={navClass}>
-            Config
-          </NavLink>
-          <NavLink to="/validation" className={navClass}>
-            Validation
-          </NavLink>
-        </nav>
-
-        <main className="relative z-0 min-w-0 flex-1">
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+          <div className="mx-auto max-w-5xl">
           {sample ? (
             <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
               Sample workspace. This view uses the demo lakehouse until a Broadsword control plane is connected.
@@ -208,7 +173,16 @@ export default function App() {
             <Route path="/notebook" element={<NotebookPage />} />
             <Route path="/config" element={<ConfigPage workspace={workspace} />} />
             <Route path="/validation" element={<ValidationPage />} />
+            <Route path="/converse" element={<ConversePage />} />
+            <Route path="/observe" element={<ObservePage />} />
+            <Route path="/observe/alerts" element={<ObservePage focus="alerts" />} />
+            <Route path="/observe/flow" element={<ObservePage focus="data flow" />} />
+            <Route path="/compute" element={<ComputePage />} />
+            {Object.keys(surfaces).map((path) => (
+              <Route key={path} path={path} element={<SurfacePage />} />
+            ))}
           </Routes>
+          </div>
         </main>
       </div>
       {tourStep !== null ? (
