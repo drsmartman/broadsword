@@ -1,3 +1,5 @@
+import MonitorsDisplay from "./MonitorsDisplay";
+
 const flow = ["Connect", "Catalog", "Pipelines", "Quality", "Agents"];
 
 const panels = [
@@ -16,6 +18,8 @@ const panels = [
 ];
 
 export default function ObservePage({ focus }: { focus?: string }) {
+  if (!focus) return <MonitorsDisplay />;
+
   return (
     <div className="space-y-6">
       <div>
