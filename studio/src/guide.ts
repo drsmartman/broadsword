@@ -12,7 +12,7 @@ export const guideSections: GuideSection[] = [
   {
     id: "overview",
     title: "See the workspace",
-    route: "/",
+    route: "/overview",
     target: "overview-heading",
     tour: "This is one lakehouse. init already loaded analytics.example_events with two rows: event_id and email. The tour follows that table through a branch, a query, a diff, and the rules an agent cannot break.",
     paragraphs: [
