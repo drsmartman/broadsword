@@ -29,6 +29,7 @@ export default function ExplorerPage({
         </p>
       </div>
       <form
+        data-tour="create-branch"
         className="flex flex-wrap items-center gap-2"
         onSubmit={async (event) => {
           event.preventDefault();
