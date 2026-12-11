@@ -11,7 +11,9 @@ export default function OverviewPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold text-white">Workspace overview</h1>
+      <h1 className="text-2xl font-semibold text-white" data-tour="overview-heading">
+        Workspace overview
+      </h1>
       <div className="grid gap-4 sm:grid-cols-2">
         <Card title="Name" value={workspace.name} />
         <Card

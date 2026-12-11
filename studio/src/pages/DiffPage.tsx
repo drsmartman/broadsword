@@ -48,7 +48,9 @@ export default function DiffPage({ branch }: { branch: string }) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Data diff</h1>
+        <h1 className="text-2xl font-semibold text-white" data-tour="diff-heading">
+          Data diff
+        </h1>
         <p className="text-sm text-slate-400">
           <code className="text-sky-300">{branch}</code> compared with{" "}
           <code className="text-sky-300">main</code>. Definition changes sit beside the row delta.

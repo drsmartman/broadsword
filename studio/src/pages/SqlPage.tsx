@@ -68,6 +68,7 @@ export default function SqlPage({ branch }: { branch: string }) {
       </div>
       <button
         type="button"
+        data-tour="sql-run"
         className="rounded-md bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 disabled:opacity-60"
         onClick={onRun}
         disabled={running || sql.trim() === ""}

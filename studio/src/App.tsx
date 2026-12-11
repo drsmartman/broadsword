@@ -1,5 +1,5 @@
-import { NavLink, Route, Routes } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
 import {
   fetchBranches,
   fetchWorkspace,
@@ -10,6 +10,8 @@ import {
   type BranchInfo,
   type WorkspaceInfo,
 } from "./api";
+import { guideSections, TOUR_STORAGE_KEY } from "./guide";
+import Tour from "./Tour";
 import OverviewPage from "./pages/OverviewPage";
 import ConfigPage from "./pages/ConfigPage";
 import ValidationPage from "./pages/ValidationPage";
@@ -19,6 +21,7 @@ import DiffPage from "./pages/DiffPage";
 import GovernancePage from "./pages/GovernancePage";
 import PipelinesPage from "./pages/PipelinesPage";
 import NotebookPage from "./pages/NotebookPage";
+import GuidePage from "./pages/GuidePage";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -29,12 +32,25 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   ].join(" ");
 
 export default function App() {
+  const navigate = useNavigate();
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [branch, setBranch] = useState<string>(getStoredBranch() || "main");
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [sample, setSample] = useState(false);
+  const [tourStep, setTourStep] = useState<number | null>(null);
+
+  const finishTour = useCallback(() => {
+    localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    setTourStep(null);
+  }, []);
+
+  const startTour = useCallback(() => {
+    localStorage.removeItem(TOUR_STORAGE_KEY);
+    setTourStep(0);
+    navigate(guideSections[0].route);
+  }, [navigate]);
 
   useEffect(() => {
     Promise.all([fetchWorkspace(), fetchBranches()])
@@ -49,6 +65,12 @@ export default function App() {
       .catch((err: Error) => setError(err.message));
   }, [tick]);
 
+  useEffect(() => {
+    if (localStorage.getItem(TOUR_STORAGE_KEY) !== "1") {
+      setTourStep(0);
+    }
+  }, []);
+
   async function onBranchChange(next: string) {
     try {
       await switchBranch(next);
@@ -61,8 +83,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+      <header className="relative z-40 border-b border-slate-800 bg-slate-900/80 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/20 text-sm font-bold text-sky-300">
               BS
@@ -76,9 +98,12 @@ export default function App() {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="text-right">
-              <label className="flex items-center gap-2 text-xs text-slate-400">
+              <label
+                className="flex items-center gap-2 text-xs text-slate-400"
+                data-tour="branch-switcher"
+              >
                 Branch
                 <select
                   className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
@@ -95,6 +120,13 @@ export default function App() {
               </label>
               <div className="mt-1 text-[11px] text-slate-500">Names in branches.txt</div>
             </div>
+            <button
+              type="button"
+              className="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-200"
+              onClick={startTour}
+            >
+              Tour
+            </button>
             {workspace?.healthy ? (
               <span className="rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300">
                 healthy
@@ -110,8 +142,11 @@ export default function App() {
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 lg:flex-row">
         <nav className="relative z-20 flex shrink-0 flex-wrap gap-1 lg:w-52 lg:flex-col">
-          <NavLink to="/" end className={navClass}>
+          <NavLink to="/" end className={navClass} data-tour="nav-overview">
             Overview
+          </NavLink>
+          <NavLink to="/guide" className={navClass} data-tour="nav-guide">
+            Guide
           </NavLink>
           <NavLink to="/explorer" className={navClass}>
             Explorer
@@ -152,6 +187,7 @@ export default function App() {
           ) : null}
           <Routes>
             <Route path="/" element={<OverviewPage workspace={workspace} />} />
+            <Route path="/guide" element={<GuidePage onStartTour={startTour} />} />
             <Route
               path="/explorer"
               element={
@@ -175,6 +211,17 @@ export default function App() {
           </Routes>
         </main>
       </div>
+      {tourStep !== null ? (
+        <Tour
+          step={tourStep}
+          onStep={setTourStep}
+          onClose={finishTour}
+          onOpenGuide={() => {
+            finishTour();
+            navigate("/guide");
+          }}
+        />
+      ) : null}
     </div>
   );
 }

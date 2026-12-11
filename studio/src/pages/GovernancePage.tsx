@@ -23,7 +23,9 @@ export default function GovernancePage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Governance</h1>
+        <h1 className="text-2xl font-semibold text-white" data-tour="governance-heading">
+          Governance
+        </h1>
         <p className="text-sm text-slate-400">
           MCP {info.mcp.protocol} at <code className="text-sky-300">{info.mcp.http}</code> and{" "}
           <code className="text-sky-300">{info.mcp.stdio}</code>
