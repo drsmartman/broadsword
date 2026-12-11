@@ -1,5 +1,10 @@
 import { Link } from "react-router-dom";
 import Mark from "../Mark";
+import Offer from "./Offer";
+
+function scrollTo(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+}
 
 const pillars = [
   {
@@ -35,12 +40,15 @@ export default function HomePage({ onStartTour }: { onStartTour: () => void }) {
             <span className="text-lg font-semibold tracking-tight">Broadsword</span>
           </Link>
           <nav className="flex items-center gap-2 text-sm">
-            <a href="#product" className="rounded-md px-3 py-2 text-slate-300 hover:text-white">
+            <button type="button" className="rounded-md px-3 py-2 text-slate-300 hover:text-white" onClick={() => scrollTo("product")}>
               Product
-            </a>
-            <a href="#path" className="rounded-md px-3 py-2 text-slate-300 hover:text-white">
-              The path
-            </a>
+            </button>
+            <button type="button" className="rounded-md px-3 py-2 text-slate-300 hover:text-white" onClick={() => scrollTo("download")}>
+              Download
+            </button>
+            <button type="button" className="rounded-md px-3 py-2 text-slate-300 hover:text-white" onClick={() => scrollTo("signup")}>
+              Cloud
+            </button>
             <Link
               to="/overview"
               className="rounded-md border border-slate-700 px-3 py-2 text-slate-100"
@@ -164,6 +172,8 @@ export default function HomePage({ onStartTour }: { onStartTour: () => void }) {
             ))}
           </ol>
         </section>
+
+        <Offer />
 
         <section className="border-t border-slate-800 py-16">
           <div className="flex flex-wrap items-end justify-between gap-6">
