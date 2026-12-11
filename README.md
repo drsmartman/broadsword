@@ -35,7 +35,7 @@ cargo run -p broadsword -- validate
 cargo run -p broadsword -- up --studio-dir ../studio/dist
 ```
 
-Open **http://localhost:8080** for Studio. The header **Tour** walks the seeded `analytics.example_events` table (workspace, branch, SQL, diff, agent guardrails). **Guide** is the same path in writing, and [docs/USER-GUIDE.md](docs/USER-GUIDE.md) is that page for the repo. The header branch switcher reads `branches.txt`. The catalog copy stays on this machine.
+Open **http://localhost:8080** for Studio. The first page introduces Broadsword. The header **Tour** walks the seeded `analytics.example_events` table (workspace, branch, SQL, diff, agent guardrails). **Guide** is the same path in writing, and [docs/USER-GUIDE.md](docs/USER-GUIDE.md) is that page for the repo. The header branch switcher reads `branches.txt`. The catalog copy stays on this machine.
 
 `init` seeds `analytics.example_events` with two rows. The `agent` role cannot write `main`, and it masks columns tagged `pii: true`.
 

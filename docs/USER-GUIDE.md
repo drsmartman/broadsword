@@ -2,7 +2,7 @@
 
 Broadsword is a studio over an Iceberg lakehouse. You keep business context in Git, change data on a branch, and let agents in through rules they cannot skip.
 
-`broadsword init` seeds `analytics.example_events` with two rows. `email` is tagged `pii: true` in `context.yaml`. This guide follows that table. In Studio, use **Tour** in the header, or open **Guide**, to walk the same path on screen.
+`broadsword init` seeds `analytics.example_events` with two rows. `email` is tagged `pii: true` in `context.yaml`. This guide follows that table. Studio opens on a product home. Open the workspace, then use **Tour** in the header, or open **Guide**, to walk the same path on screen.
 
 ## Open the workspace
 

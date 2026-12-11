@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import {
   fetchBranches,
@@ -11,7 +11,9 @@ import {
   type WorkspaceInfo,
 } from "./api";
 import { guideSections, TOUR_STORAGE_KEY } from "./guide";
+import Mark from "./Mark";
 import Tour from "./Tour";
+import HomePage from "./pages/HomePage";
 import OverviewPage from "./pages/OverviewPage";
 import ConfigPage from "./pages/ConfigPage";
 import ValidationPage from "./pages/ValidationPage";
@@ -33,6 +35,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [branch, setBranch] = useState<string>(getStoredBranch() || "main");
@@ -65,12 +68,6 @@ export default function App() {
       .catch((err: Error) => setError(err.message));
   }, [tick]);
 
-  useEffect(() => {
-    if (localStorage.getItem(TOUR_STORAGE_KEY) !== "1") {
-      setTourStep(0);
-    }
-  }, []);
-
   async function onBranchChange(next: string) {
     try {
       await switchBranch(next);
@@ -81,23 +78,23 @@ export default function App() {
     }
   }
 
+  if (location.pathname === "/") {
+    return <HomePage onStartTour={startTour} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="relative z-40 border-b border-slate-800 bg-slate-900/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/20 text-sm font-bold text-sky-300">
-              BS
-            </div>
+          <Link to="/" className="flex items-center gap-3">
+            <Mark className="h-8 w-8 text-sky-300" />
             <div>
-              <div className="text-sm font-semibold tracking-wide text-white">
-                Broadsword Studio
-              </div>
+              <div className="text-sm font-semibold tracking-wide text-white">Broadsword</div>
               <div className="text-xs text-slate-400">
                 {workspace ? workspace.name : "loading workspace…"}
               </div>
             </div>
-          </div>
+          </Link>
           <div className="flex flex-wrap items-center gap-2">
             <div className="text-right">
               <label
@@ -142,7 +139,10 @@ export default function App() {
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 lg:flex-row">
         <nav className="relative z-20 flex shrink-0 flex-wrap gap-1 lg:w-52 lg:flex-col">
-          <NavLink to="/" end className={navClass} data-tour="nav-overview">
+          <NavLink to="/" end className={navClass}>
+            Home
+          </NavLink>
+          <NavLink to="/overview" className={navClass} data-tour="nav-overview">
             Overview
           </NavLink>
           <NavLink to="/guide" className={navClass} data-tour="nav-guide">
@@ -186,7 +186,7 @@ export default function App() {
             </div>
           ) : null}
           <Routes>
-            <Route path="/" element={<OverviewPage workspace={workspace} />} />
+            <Route path="/overview" element={<OverviewPage workspace={workspace} />} />
             <Route path="/guide" element={<GuidePage onStartTour={startTour} />} />
             <Route
               path="/explorer"
